@@ -45,13 +45,13 @@ export function Events(props: { agent: Agent }) {
       </If>
       <View class="gap-1">
         {(list.data()?.items ?? []).map((e) => (
-          <View role="button" onPress={() => shown.set(e.id)} class="flex-row items-center gap-3 rounded-md border border-border bg-card px-3 py-2 hover:border-ring">
+          <View role="button" onPress={() => shown.set(e.id)} class="flex-row flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-card px-3 py-2 hover:border-ring">
             <Text class="w-36 text-xs text-muted-foreground">{fmtTime(e.ts)}</Text>
             <Badge text={e.source} />
             <Text class="w-40 text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {e.route}
             </Text>
-            <Text class="flex-1 text-sm text-muted-foreground" style={{ numberOfLines: 1 }}>{`${e.method} ${e.path} · ${e.source_ip} · ${fmtBytes(e.body_size)}`}</Text>
+            <Text class="min-w-[200px] flex-1 text-sm text-muted-foreground" style={{ numberOfLines: 1 }}>{`${e.method} ${e.path} · ${e.source_ip} · ${fmtBytes(e.body_size)}`}</Text>
             <Badge text={e.status} tone={deliveryTone(e.status)} />
           </View>
         ))}
@@ -162,12 +162,12 @@ function DeliveryLine(props: { agent: Agent; d: DeliveryRow; onChanged: () => vo
   };
   return (
     <View class="gap-1 rounded-md border border-border bg-card px-3 py-2">
-      <View class="flex-row items-center gap-3">
+      <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <Badge text={d.status} tone={deliveryTone(d.status)} />
         <Text class="w-32 text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {d.route}
         </Text>
-        <Text class="flex-1 text-sm text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-[200px] flex-1 text-sm text-muted-foreground" style={{ numberOfLines: 1 }}>
           {d.target}
         </Text>
         {d.last_status ? <Badge text={String(d.last_status)} tone={statusTone(d.last_status)} /> : null}
@@ -176,7 +176,7 @@ function DeliveryLine(props: { agent: Agent; d: DeliveryRow; onChanged: () => vo
           <Btn label="Retry" small onPress={retry} />
         </If>
       </View>
-      <View class="flex-row gap-3">
+      <View class="flex-row flex-wrap gap-x-3">
         <Text class="text-xs text-muted-foreground">{`updated ${fmtTime(d.updated_at)}`}</Text>
         {d.status !== "delivered" && d.status !== "dead" ? <Text class="text-xs text-muted-foreground">{`next ${fmtTime(d.next_at)}`}</Text> : null}
         {d.last_error ? (

@@ -185,3 +185,66 @@ test("on a phone the sidebar is a menu", async () => {
   await app.waitFor("No log entries match.");
   expect(app.shows("nav-logs")).toBe(false);
 });
+
+test("on a phone a long log entry scrolls", async () => {
+  const lines = Array.from({ length: 120 }, (_, i) => `line ${i}`).join("\n") + "\nEND-OF-BODY";
+  const log = { id: 7, ts: "2026-12-14T12:00:00Z", level: "info", kind: "relay", direction: "outbound", msg: "relay ok", method: "GET", url: "https://api.test/x", status: 200 };
+  const app = await open("./App.tsx", {
+    width: 412,
+    height: 915,
+    platform: "android",
+    storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
+    network: {
+      ...agentA,
+      [`GET ${A}/api/logs/summary*`]: { body: { by: "kind", items: [] } },
+      [`GET ${A}/api/logs?*`]: { body: { items: [log], total: 1, limit: 100, offset: 0 } },
+      [`GET ${A}/api/logs/7`]: { body: { log, masked: false, payload: { response: { headers: { ":status": ["200"] }, body: lines, size: lines.length, stored: lines.length } } } },
+    },
+  });
+  await app.press("nav-menu");
+  await app.press("nav-agent-mumbai-1");
+  await app.press("nav-logs");
+  await app.press("relay ok · GET · https://api.test/x");
+  await app.waitFor("Log #7");
+  const close = app.layout("label:Close")!;
+  expect(close.clipped).toBe(false); // the header stays on screen
+  const body = app.layout("modal-body")!;
+  expect(body.y + body.height).toBeLessThanOrEqual(915);
+  await app.scroll("modal-body", 5000);
+  const end = app.layout("modal-end")!;
+  expect(end.clipped).toBe(false);
+  expect(end.y + end.height).toBeLessThanOrEqual(915);
+});
+
+test("on a phone the proxy screen fits the width", async () => {
+  const rules = {
+    clients: [
+      { name: "billing-service-prod", token: "1cdf…a9bc", disabled: false, updated_at: "2026-12-14T06:00:00Z" },
+      { name: "app1", token: "77aa…01ff", disabled: true },
+    ],
+    allowed_hosts: ["*.example.com"],
+    allowed_ports: [443],
+    allow_private: false,
+    private_allowlist: [],
+  };
+  const W = 412;
+  const app = await open("./App.tsx", {
+    width: W,
+    height: 915,
+    platform: "android",
+    storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
+    network: { ...agentA, [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } }, [`GET ${A}/api/proxy`]: { body: rules } },
+  });
+  await app.press("nav-menu");
+  await app.press("nav-agent-mumbai-1");
+  await app.press("nav-proxy");
+  await app.waitFor("billing-service-prod");
+  const bad: string[] = [];
+  const fits = (sel: string) => {
+    const l = app.layout(sel);
+    if (!l) return bad.push(`${sel}: not on screen`);
+    if (l.width < 8 || l.x < 0 || l.x + l.width > W + 0.5 || l.clipped) bad.push(`${sel}: x=${l.x} w=${l.width} clipped=${l.clipped}`);
+  };
+  for (const s of ["text:billing-service-prod", "text:1cdf…a9bc", "text:77aa…01ff", "client-rotate-billing-service-prod", "client-delete-app1", "client-name", "client-add", "rules-save", "rules-hosts", "rules-ports", "rules-private", "text:Allow private and loopback addresses"]) fits(s);
+  expect(bad).toEqual([]);
+});

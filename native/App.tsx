@@ -1,7 +1,7 @@
 // Fluid Client: one window for many fluid-agents. The sidebar lists the
 // agents (each with its own console URL and token) and, for the one open,
 // the same sections as the agent's built-in console.
-import { effect, mount, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { effect, mount, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
@@ -13,10 +13,9 @@ import { Resources } from "./src/screens/Resources";
 import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { agentById, agents, editing, healthOf, loadAgents, loaded, SECTIONS, startPolling, view } from "./src/store";
-import { Badge, Dot, Toaster } from "./src/ui";
+import { Badge, compact, Dot, Toaster } from "./src/ui";
 
-/** Phones and narrow windows: the sidebar becomes a menu behind ☰. */
-const compact = () => windowSize().width < 760;
+/** On phones and narrow windows (compact) the sidebar is a menu behind ☰. */
 const menuOpen = signal(false);
 
 function Sidebar(props: { full?: boolean }) {

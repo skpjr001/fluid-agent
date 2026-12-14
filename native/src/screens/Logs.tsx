@@ -4,7 +4,7 @@ import { cleanup, signal, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import { type Agent, api, errText, type LogRow, stream } from "../api";
 import { loader } from "../load";
-import { Badge, Btn, Code, Empty, ErrorBox, Field, fmtBytes, fmtTime, KV, levelTone, Modal, PageHeader, Segmented, statusTone } from "../ui";
+import { Badge, Btn, Code, compact, Empty, ErrorBox, Field, fmtBytes, fmtTime, KV, levelTone, Modal, PageHeader, Segmented, statusTone } from "../ui";
 import { headersText, prettyBody } from "./payload";
 
 export const KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
@@ -120,6 +120,7 @@ export function Logs(props: { agent: Agent }) {
       </If>
       <View class="gap-px overflow-hidden rounded-md border border-border">
         {rows().map((l) => (
+          <If when={!compact()} else={<CompactRow l={l} onPress={() => shown.set(l.id)} />}>
           <View role="button" onPress={() => shown.set(l.id)} class="flex-row items-center gap-2.5 bg-card px-3 py-1.5 hover:bg-accent">
             <Text class="w-[130px] text-xs text-muted-foreground">{fmtTime(l.ts)}</Text>
             <View class="w-[52px]">
@@ -140,11 +141,33 @@ export function Logs(props: { agent: Agent }) {
             {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
             <Text class="w-[56px] text-right text-xs text-muted-foreground">{l.duration_ms !== undefined ? `${l.duration_ms} ms` : ""}</Text>
           </View>
+          </If>
         ))}
       </View>
       <If when={shown() !== null}>
         <LogPanel agent={a} id={shown()!} onClose={() => shown.set(null)} />
       </If>
+    </View>
+  );
+}
+
+/** A log row on a phone: badges on one line, the message under them. */
+function CompactRow(props: { l: LogRow; onPress: () => void }) {
+  const l = props.l;
+  return (
+    <View role="button" onPress={props.onPress} class="gap-1 bg-card px-3 py-2 active:bg-accent">
+      <View class="flex-row flex-wrap items-center gap-1.5">
+        <Badge text={l.level} tone={levelTone(l.level)} />
+        <Badge text={l.kind} />
+        {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
+        <Text class="flex-1 text-right text-xs text-muted-foreground">
+          {[fmtTime(l.ts).slice(11), l.duration_ms !== undefined ? `${l.duration_ms} ms` : ""].filter(Boolean).join(" · ")}
+        </Text>
+      </View>
+      <Text class="text-sm text-foreground" style={{ numberOfLines: 2 }}>
+        {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
+      </Text>
+      {l.client || l.route ? <Text class="text-xs text-muted-foreground">{l.client ?? l.route ?? ""}</Text> : null}
     </View>
   );
 }

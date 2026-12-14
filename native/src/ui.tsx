@@ -1,9 +1,12 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
-import { type JSX, Scroll, signal, Text, View } from "nsh";
+import { safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
 import { AlertDialog, Dialog, Input } from "nsh/base";
 
 /** A centred modal panel with a title bar, a close button and scrolling content. */
+/** Phones and narrow windows (below 760 points wide). */
+export const compact = () => windowSize().width < 760;
+
 export function Modal(props: { open: boolean; title: string; onClose: () => void; width?: number; children?: JSX.Element; footer?: JSX.Element }) {
   return (
     <Dialog
@@ -14,9 +17,13 @@ export function Modal(props: { open: boolean; title: string; onClose: () => void
         if (!open) props.onClose();
       }}
       backdropClass="bg-black/40"
-      style={{ margin: "auto", width: props.width ?? 640, maxWidth: "92%", maxHeight: "88%" }}
+      style={{
+        margin: "auto",
+        width: Math.min(props.width ?? 640, windowSize().width - safeArea().left - safeArea().right - 24),
+        maxHeight: Math.floor((windowSize().height - safeArea().top - safeArea().bottom) * 0.9),
+      }}
     >
-      <View class="overflow-hidden rounded-xl border border-border bg-popover">
+      <View class="overflow-hidden rounded-xl border border-border bg-popover" style={{ flexShrink: 1, maxHeight: "100%" }}>
         <View class="flex-row items-center gap-2 border-b border-border px-4 py-3">
           <Text class="flex-1 text-base font-semibold text-popover-foreground" style={{ numberOfLines: 1 }}>
             {props.title}
@@ -25,8 +32,9 @@ export function Modal(props: { open: boolean; title: string; onClose: () => void
             <Text class="text-sm text-muted-foreground">✕</Text>
           </View>
         </View>
-        <Scroll style={{ flexShrink: 1 }}>
+        <Scroll testID="modal-body" style={{ flexShrink: 1, minHeight: 0 }}>
           <View class="gap-3 p-4">{props.children}</View>
+          <View testID="modal-end" style={{ height: 1 }} />
         </Scroll>
         {props.footer ? <View class="flex-row justify-end gap-2 border-t border-border px-4 py-3">{props.footer}</View> : null}
       </View>
@@ -286,7 +294,8 @@ export function Code(props: { text: string }) {
 /** A row of choices, one selected (a segmented control). */
 export function Segmented<T extends string>(props: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <View class="flex-row self-start rounded-md border border-border bg-muted p-0.5">
+    <Scroll horizontal class="max-w-full grow-0 self-start">
+    <View class="flex-row rounded-md border border-border bg-muted p-0.5">
       {props.options.map((o) => (
         <View
           role="tab"
@@ -298,18 +307,19 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
         </View>
       ))}
     </View>
+    </Scroll>
   );
 }
 
-/** A page's header: title, a line under it, and actions on the right. */
+/** A page's header: the title, the description under it, then its actions. */
 export function PageHeader(props: { title: string; subtitle?: string; right?: JSX.Element }) {
   return (
-    <View class="flex-row items-center gap-3 pb-1">
-      <View class="flex-1 gap-0.5">
+    <View class="gap-3 pb-1">
+      <View class="gap-0.5">
         <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
         {props.subtitle ? <Text class="text-sm text-muted-foreground">{props.subtitle}</Text> : null}
       </View>
-      {props.right}
+      {props.right ? <View class="flex-row flex-wrap items-center gap-2">{props.right}</View> : null}
     </View>
   );
 }
