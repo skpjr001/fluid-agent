@@ -1,0 +1,23 @@
+{
+  "name": "Fluid Client",
+  "id": "io.github.skpjr001.fluidclient",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "singleInstance": true,
+  "window": {
+    "title": "Fluid Client"
+  },
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "windows": {
+      "kinds": [
+        "normal"
+      ]
+    }
+  }
+}

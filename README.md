@@ -371,6 +371,7 @@ Layout:
 | `ui/`, `schema/` | the console files and the JSON Schemas, embedded in the binary |
 | `examples/` | `config.example.json`, `config.docker.json` and sample dynamic files |
 | `deploy/` | installer, systemd, nginx, Traefik and Caddy examples, e2e suite |
+| `native/` | [Fluid Client](native/README.md): a desktop app (NSH) for managing many agents from one window |
 
 ## Releases
 
