@@ -4,7 +4,7 @@ import { signal, Text, View } from "nsh";
 import { type Agent, api, RESOURCE_ID, type ResourceKind } from "../api";
 import { attempt, loader } from "../load";
 import { canEdit } from "../store";
-import { Badge, Btn, Code, confirm, Empty, ErrorBox, Field, flash, Modal, PageHeader } from "../ui";
+import { Badge, Btn, Chevron, Code, confirm, listBox, rowBox, Empty, ErrorBox, Field, flash, Modal, PageHeader } from "../ui";
 
 const META: Record<ResourceKind, { title: string; singular: string; subtitle: string; template: Record<string, unknown> }> = {
   webhooks: {
@@ -64,9 +64,10 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
       <If when={list.data() && list.data()!.length === 0}>
         <Empty text={`No ${m.title.toLowerCase()} on this agent.`} />
       </If>
-      <View class="gap-2">
+      <View class={listBox()}>
         {(list.data() ?? []).map((item) => (
-          <View role="button" onPress={() => open(item)} class="gap-1.5 rounded-md border border-border bg-card px-4 py-3 hover:border-ring">
+          <View role="button" onPress={() => open(item)} class={`flex-row items-center gap-3 ${rowBox()}`}>
+          <View class="flex-1 gap-1.5">
             <View class="flex-row items-center gap-2">
               <Text class="flex-1 text-sm font-semibold text-foreground">{String(item[idKey])}</Text>
               {item.disabled ? <Badge text="disabled" tone="warn" /> : null}
@@ -76,6 +77,8 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
             <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
               {summary(item)}
             </Text>
+          </View>
+          <Chevron />
           </View>
         ))}
       </View>

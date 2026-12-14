@@ -3,7 +3,7 @@ import { signal, Text, View } from "nsh";
 import { type Agent, api, type DeliveryRow, type EventDetail } from "../api";
 import { attempt, loader } from "../load";
 import { canEdit } from "../store";
-import { Badge, Btn, Code, deliveryTone, Empty, ErrorBox, Field, flash, fmtBytes, fmtTime, KV, Modal, PageHeader, Segmented, statusTone } from "../ui";
+import { Badge, Btn, Chevron, Code, deliveryTone, listBox, rowBox, Empty, ErrorBox, Field, flash, fmtBytes, fmtTime, KV, Modal, PageHeader, Segmented, statusTone } from "../ui";
 import { headersText, prettyBody } from "./payload";
 
 // ---------------------------------------------------------------- events
@@ -43,9 +43,9 @@ export function Events(props: { agent: Agent }) {
       <If when={list.data() && list.data()!.items.length === 0}>
         <Empty text="No events match." />
       </If>
-      <View class="gap-1">
+      <View class={listBox()}>
         {(list.data()?.items ?? []).map((e) => (
-          <View role="button" onPress={() => shown.set(e.id)} class="flex-row flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-card px-3 py-2 hover:border-ring">
+          <View role="button" onPress={() => shown.set(e.id)} class={`flex-row flex-wrap items-center gap-x-3 gap-y-1 ${rowBox()}`}>
             <Text class="w-36 text-xs text-muted-foreground">{fmtTime(e.ts)}</Text>
             <Badge text={e.source} />
             <Text class="w-40 text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>
@@ -53,6 +53,7 @@ export function Events(props: { agent: Agent }) {
             </Text>
             <Text class="min-w-[200px] flex-1 text-sm text-muted-foreground" style={{ numberOfLines: 1 }}>{`${e.method} ${e.path} · ${e.source_ip} · ${fmtBytes(e.body_size)}`}</Text>
             <Badge text={e.status} tone={deliveryTone(e.status)} />
+            <Chevron />
           </View>
         ))}
       </View>
@@ -143,7 +144,7 @@ export function Deliveries(props: { agent: Agent }) {
       <If when={list.data() && list.data()!.items.length === 0}>
         <Empty text="No deliveries match." />
       </If>
-      <View class="gap-1">
+      <View class={listBox()}>
         {(list.data()?.items ?? []).map((d) => (
           <DeliveryLine agent={a} d={d} onChanged={() => void list.reload()} />
         ))}
@@ -161,7 +162,7 @@ function DeliveryLine(props: { agent: Agent; d: DeliveryRow; onChanged: () => vo
     }
   };
   return (
-    <View class="gap-1 rounded-md border border-border bg-card px-3 py-2">
+    <View class={`gap-1 ${rowBox(false)}`}>
       <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1">
         <Badge text={d.status} tone={deliveryTone(d.status)} />
         <Text class="w-32 text-sm font-medium text-foreground" style={{ numberOfLines: 1 }}>

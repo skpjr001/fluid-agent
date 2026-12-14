@@ -4,7 +4,7 @@ import { cleanup, signal, Text, View } from "nsh";
 import { Select } from "nsh/base";
 import { type Agent, api, errText, type LogRow, stream } from "../api";
 import { loader } from "../load";
-import { Badge, Btn, Code, compact, Empty, ErrorBox, Field, fmtBytes, fmtTime, KV, levelTone, Modal, PageHeader, Segmented, statusTone } from "../ui";
+import { Badge, Btn, Chevron, Code, compact, Empty, ErrorBox, Field, fmtBytes, fmtTime, KV, levelTone, Modal, PageHeader, Segmented, statusTone } from "../ui";
 import { headersText, prettyBody } from "./payload";
 
 export const KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
@@ -118,7 +118,7 @@ export function Logs(props: { agent: Agent }) {
       <If when={list.data() && rows().length === 0}>
         <Empty text="No log entries match." />
       </If>
-      <View class="gap-px overflow-hidden rounded-md border border-border">
+      <View class={compact() ? "gap-px overflow-hidden rounded-2xl bg-border" : "gap-px overflow-hidden rounded-md border border-border"}>
         {rows().map((l) => (
           <If when={!compact()} else={<CompactRow l={l} onPress={() => shown.set(l.id)} />}>
           <View role="button" onPress={() => shown.set(l.id)} class="flex-row items-center gap-2.5 bg-card px-3 py-1.5 hover:bg-accent">
@@ -155,19 +155,22 @@ export function Logs(props: { agent: Agent }) {
 function CompactRow(props: { l: LogRow; onPress: () => void }) {
   const l = props.l;
   return (
-    <View role="button" onPress={props.onPress} class="gap-1 bg-card px-3 py-2 active:bg-accent">
-      <View class="flex-row flex-wrap items-center gap-1.5">
-        <Badge text={l.level} tone={levelTone(l.level)} />
-        <Badge text={l.kind} />
-        {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
-        <Text class="flex-1 text-right text-xs text-muted-foreground">
-          {[fmtTime(l.ts).slice(11), l.duration_ms !== undefined ? `${l.duration_ms} ms` : ""].filter(Boolean).join(" · ")}
+    <View role="button" onPress={props.onPress} class="flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
+      <View class="flex-1 gap-1.5">
+        <View class="flex-row flex-wrap items-center gap-1.5">
+          <Badge text={l.level} tone={levelTone(l.level)} />
+          <Badge text={l.kind} />
+          {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
+          <Text class="flex-1 text-right text-xs text-muted-foreground">
+            {[fmtTime(l.ts).slice(11), l.duration_ms !== undefined ? `${l.duration_ms} ms` : ""].filter(Boolean).join(" · ")}
+          </Text>
+        </View>
+        <Text class="text-[15px] text-foreground" style={{ numberOfLines: 2 }}>
+          {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
         </Text>
+        {l.client || l.route ? <Text class="text-[13px] text-muted-foreground">{l.client ?? l.route ?? ""}</Text> : null}
       </View>
-      <Text class="text-sm text-foreground" style={{ numberOfLines: 2 }}>
-        {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
-      </Text>
-      {l.client || l.route ? <Text class="text-xs text-muted-foreground">{l.client ?? l.route ?? ""}</Text> : null}
+      <Chevron />
     </View>
   );
 }

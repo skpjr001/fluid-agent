@@ -2,7 +2,7 @@
 // waiting or dead, configuration errors.
 import { Text, View } from "nsh";
 import type { Agent } from "../api";
-import { agents, checkAll, editing, healthOf, view } from "../store";
+import { agents, checkAll, editing, go, healthOf } from "../store";
 import { Badge, Btn, Dot, Empty, fmtAgo, fmtUptime, PageHeader, plural, Stat } from "../ui";
 
 export function Fleet() {
@@ -63,7 +63,7 @@ function AgentCard(props: { agent: Agent }) {
     <View
       role="button"
       testID={`agent-card-${a.name}`}
-      onPress={() => view.set({ kind: "agent", id: a.id, section: "overview" })}
+      onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
       class="w-[320px] gap-3 rounded-lg border border-border bg-card p-4 hover:border-ring"
     >
       <View class="flex-row items-center gap-2">

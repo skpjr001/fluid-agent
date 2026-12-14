@@ -27,15 +27,16 @@ nsh run .                                    # opens the app; edits reload live
 
 ```sh
 nsh check     # TypeScript type check
-nsh test      # headless UI tests (App.test.tsx), network and storage stubbed
+nsh test      # headless UI tests (desktop and phone), network and storage stubbed
 ```
 
 | Path | What it holds |
 |---|---|
-| `App.tsx` | the window, sidebar and routing |
+| `App.tsx` | the window; the desktop layout (sidebar and content pane) |
+| `src/mobile.tsx` | the phone layout: a native navigation stack (Agents → agent → section), pull to refresh |
 | `src/api.ts` | the console API client (Bearer token, timeouts, SSE stream parser) |
 | `src/store.ts` | saved agents, health polling (every 15 s), the current view |
-| `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal, toasts |
+| `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts |
 | `src/screens/` | one file per section, plus the add/edit agent form |
 
 ## Package

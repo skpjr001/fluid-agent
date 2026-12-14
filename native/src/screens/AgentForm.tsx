@@ -2,7 +2,7 @@
 // connection test before saving.
 import { signal, Text, View } from "nsh";
 import { type Agent, api, errText, normalizeUrl } from "../api";
-import { editing, newId, removeAgent, saveAgent, view } from "../store";
+import { editing, go, newId, removeAgent, saveAgent } from "../store";
 import { Badge, Btn, confirm, ErrorBox, Field, flash, Modal } from "../ui";
 
 export function AgentForm() {
@@ -57,7 +57,7 @@ function Form() {
       const a = draft();
       await saveAgent(a);
       flash(orig ? `Saved ${a.name}` : `Added ${a.name}`);
-      if (!orig) view.set({ kind: "agent", id: a.id, section: "overview" });
+      if (!orig) go({ kind: "agent", id: a.id, section: "overview" });
       close();
     } catch (err) {
       error.set(errText(err));

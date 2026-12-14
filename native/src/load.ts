@@ -1,5 +1,13 @@
-import { signal } from "nsh";
+import { cleanup, signal } from "nsh";
 import { errText } from "./api";
+
+/** The reloads of the loaders on screen, for pull-to-refresh. */
+const live = new Set<() => Promise<void>>();
+
+/** Reloads every loader on screen; resolves when all are done. */
+export function reloadAll(): Promise<void> {
+  return Promise.all([...live].map((r) => r())).then(() => undefined);
+}
 
 /** Loads `fn` now, and again on `reload()`: the data, the error and whether it is loading. */
 export function loader<T>(fn: () => Promise<T>) {
@@ -22,6 +30,8 @@ export function loader<T>(fn: () => Promise<T>) {
     }
   };
   void reload();
+  live.add(reload);
+  cleanup(() => live.delete(reload));
   return { data, error, loading, reload };
 }
 

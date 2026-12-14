@@ -1,6 +1,7 @@
 // App state: the agents (saved in the app's storage), which screen is shown,
 // and each agent's health, polled in the background.
-import { signal, Storage } from "nsh";
+import { signal, Storage, windowSize } from "nsh";
+import { createNavStack } from "nsh/base";
 import { type Agent, api, errText, type Role, type Status } from "./api";
 
 const KEY = "agents";
@@ -50,6 +51,23 @@ export const loaded = signal(false);
 /** The agent form: closed, adding, or editing an agent. */
 export const editing = signal<{ mode: "add" } | { mode: "edit"; agent: Agent } | null>(null);
 
+/** Phones and narrow windows (below 760 points wide): the mobile layout. */
+export const compact = () => windowSize().width < 760;
+
+/** The mobile layout's pages: the agents, one agent, one of its sections. */
+export type Route = { name: "agents" } | { name: "agent"; id: string } | { name: "section"; id: string; section: Section };
+export const nav = createNavStack<Route>([{ name: "agents" }]);
+
+/** Goes to `v`: the desktop's content pane, or the mobile layout's pages
+ * (an agent opens its page of sections; a section is pushed over it). */
+export function go(v: View) {
+  view.set(v);
+  if (!compact()) return;
+  if (v.kind === "fleet") return nav.popToRoot();
+  if (v.section === "overview" && nav.routes().length <= 1) return nav.push({ name: "agent", id: v.id });
+  nav.setRoutes([nav.routes()[0], { name: "agent", id: v.id }, { name: "section", id: v.id, section: v.section }]);
+}
+
 export const agentById = (id: string) => agents().find((a) => a.id === id);
 export const healthOf = (id: string): Health => health()[id] ?? { state: "unknown" };
 export const canEdit = (id: string) => healthOf(id).role === "editor";
@@ -88,7 +106,7 @@ export async function removeAgent(id: string): Promise<void> {
   delete h[id];
   health.set(h);
   const v = view();
-  if (v.kind === "agent" && v.id === id) view.set({ kind: "fleet" });
+  if (v.kind === "agent" && v.id === id) go({ kind: "fleet" });
 }
 
 function setHealth(id: string, h: Health) {

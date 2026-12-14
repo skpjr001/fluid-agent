@@ -56,8 +56,8 @@ test("the fleet shows each agent's health, unreachable ones included", async () 
     network: { ...agentA, [`GET ${B}/api/whoami`]: { error: "connection refused" }, [`GET ${B}/api/status`]: { error: "connection refused" } },
   });
   await app.waitFor("v0.6.2");
-  await app.waitFor("2 dead");
-  await app.waitFor("1 warnings");
+  await app.waitFor("2 DEAD");
+  await app.waitFor("1 WARNINGS");
   await app.waitUntil(() => app.texts().some((t) => t.includes("cannot reach delhi-1")));
   expect(app.texts()).toContain("1 / 2");
 });
@@ -158,7 +158,7 @@ test("a viewer token gets a read-only console", async () => {
       [`GET ${A}/api/webhooks`]: { body: [{ id: "demo", target: "http://app/in" }] },
     },
   });
-  await app.waitFor("viewer");
+  await app.waitFor("VIEWER");
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-webhooks");
   await app.waitFor("demo");
@@ -168,7 +168,7 @@ test("a viewer token gets a read-only console", async () => {
   expect(app.shows("resource-save")).toBe(false);
 });
 
-test("on a phone the sidebar is a menu", async () => {
+test("on a phone agents and their sections open as pages", async () => {
   const app = await open("./App.tsx", {
     width: 412,
     height: 915,
@@ -176,14 +176,17 @@ test("on a phone the sidebar is a menu", async () => {
     storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
     network: { ...agentA, [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } } },
   });
-  await app.waitFor("v0.6.2");
-  expect(app.shows("nav-agent-mumbai-1")).toBe(false);
-  await app.press("nav-menu");
-  await app.press("nav-agent-mumbai-1"); // opens the agent; the menu stays for its sections
+  await app.waitFor("v0.6.2 · up 1h 0m"); // the agent's row on the Agents page
+  expect(app.shows("nav-fleet")).toBe(false); // no desktop sidebar
+  await app.press("nav-agent-mumbai-1");
+  await app.waitFor("Connected"); // the agent's page: its status and its sections
+  await app.waitFor("2 DEAD"); // the Deliveries row's badge
   await app.press("nav-logs");
-  await app.waitFor("mumbai-1 · Logs");
   await app.waitFor("No log entries match.");
-  expect(app.shows("nav-logs")).toBe(false);
+  await app.back();
+  await app.waitFor("Connected");
+  await app.back();
+  await app.waitFor("v0.6.2 · up 1h 0m");
 });
 
 test("on a phone a long log entry scrolls", async () => {
@@ -201,7 +204,6 @@ test("on a phone a long log entry scrolls", async () => {
       [`GET ${A}/api/logs/7`]: { body: { log, masked: false, payload: { response: { headers: { ":status": ["200"] }, body: lines, size: lines.length, stored: lines.length } } } },
     },
   });
-  await app.press("nav-menu");
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-logs");
   await app.press("relay ok · GET · https://api.test/x");
@@ -235,7 +237,6 @@ test("on a phone the proxy screen fits the width", async () => {
     storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
     network: { ...agentA, [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } }, [`GET ${A}/api/proxy`]: { body: rules } },
   });
-  await app.press("nav-menu");
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-proxy");
   await app.waitFor("billing-service-prod");
@@ -247,4 +248,21 @@ test("on a phone the proxy screen fits the width", async () => {
   };
   for (const s of ["text:billing-service-prod", "text:1cdf…a9bc", "text:77aa…01ff", "client-rotate-billing-service-prod", "client-delete-app1", "client-name", "client-add", "rules-save", "rules-hosts", "rules-ports", "rules-private", "text:Allow private and loopback addresses"]) fits(s);
   expect(bad).toEqual([]);
+});
+
+test("on a phone an agent is added in a sheet and opens its page", async () => {
+  const app = await open("./App.tsx", { width: 412, height: 915, platform: "android", network: agentA });
+  await app.waitFor("No agents yet. Add one with its console URL and an admin token from its admin.json.");
+  await app.press("fleet-add"); // the header's Add
+  await app.type("agent-name", "mumbai-1");
+  await app.type("agent-url", "agent-a.test:9000");
+  await app.type("agent-token", "secret-editor-token");
+  await app.press("agent-test");
+  await app.waitFor("Connected as admin (editor) · fluid-agent v0.6.2");
+  await app.press("agent-save");
+  await app.waitFor("Added mumbai-1");
+  await app.waitFor("Connected"); // the new agent's page, pushed over Agents
+  expect(app.shows("nav-logs")).toBe(true);
+  await app.back();
+  await app.waitFor("v0.6.2 · up 1h 0m");
 });

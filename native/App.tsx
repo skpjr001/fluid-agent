@@ -1,7 +1,7 @@
 // Fluid Client: one window for many fluid-agents. The sidebar lists the
 // agents (each with its own console URL and token) and, for the one open,
 // the same sections as the agent's built-in console.
-import { effect, mount, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
+import { mount, safeArea, Scroll, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
@@ -12,13 +12,11 @@ import { Proxy } from "./src/screens/Proxy";
 import { Resources } from "./src/screens/Resources";
 import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
-import { agentById, agents, editing, healthOf, loadAgents, loaded, SECTIONS, startPolling, view } from "./src/store";
+import { MobileApp } from "./src/mobile";
+import { agentById, agents, editing, go, healthOf, loadAgents, loaded, SECTIONS, startPolling, view } from "./src/store";
 import { Badge, compact, Dot, Toaster } from "./src/ui";
 
-/** On phones and narrow windows (compact) the sidebar is a menu behind ☰. */
-const menuOpen = signal(false);
-
-function Sidebar(props: { full?: boolean }) {
+function Sidebar() {
   const isFleet = () => view().kind === "fleet";
   const openId = () => {
     const v = view();
@@ -29,20 +27,20 @@ function Sidebar(props: { full?: boolean }) {
     return v.kind === "agent" ? v.section : null;
   };
   return (
-    <View class={props.full ? "flex-1 bg-sidebar" : "w-[248px] border-r border-sidebar-border bg-sidebar"}>
+    <View class="w-[248px] border-r border-sidebar-border bg-sidebar">
       <View class="flex-row items-center gap-2 px-4 pb-2 pt-4">
         <Text class="flex-1 text-base font-semibold text-sidebar-foreground">Fluid Client</Text>
       </View>
       <Scroll class="flex-1">
         <View class="gap-0.5 px-2 pb-4">
-          <Item label="All agents" selected={isFleet()} onPress={() => view.set({ kind: "fleet" })} testID="nav-fleet" />
+          <Item label="All agents" selected={isFleet()} onPress={() => go({ kind: "fleet" })} testID="nav-fleet" />
           <Text class="px-2 pb-1 pt-4 text-xs font-medium text-muted-foreground">AGENTS</Text>
           {agents().map((a) => (
             <View class="gap-0.5">
               <View
                 role="button"
                 testID={`nav-agent-${a.name}`}
-                onPress={() => view.set({ kind: "agent", id: a.id, section: "overview" })}
+                onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
                 class={`flex-row items-center gap-2 rounded-md px-2 py-1.5 ${openId() === a.id ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/60"}`}
               >
                 <Dot state={healthOf(a.id).state} />
@@ -61,7 +59,7 @@ function Sidebar(props: { full?: boolean }) {
                   {SECTIONS.map((s, i) => (
                     <>
                       {i === 0 || SECTIONS[i - 1].group !== s.group ? <Text class="px-2 pb-0.5 pt-2 text-[11px] text-muted-foreground">{s.group}</Text> : null}
-                      <Item label={s.label} selected={section() === s.key} onPress={() => view.set({ kind: "agent", id: a.id, section: s.key })} testID={`nav-${s.key}`} />
+                      <Item label={s.label} selected={section() === s.key} onPress={() => go({ kind: "agent", id: a.id, section: s.key })} testID={`nav-${s.key}`} />
                     </>
                   ))}
                 </View>
@@ -120,59 +118,34 @@ function Content() {
   }
 }
 
-/** The compact top bar: ☰ and where you are. */
-function TopBar() {
-  const where = () => {
-    const v = view();
-    if (v.kind === "fleet") return "All agents";
-    const a = agentById(v.id);
-    return `${a?.name ?? ""} · ${SECTIONS.find((s) => s.key === v.section)?.label ?? ""}`;
-  };
+/** The desktop layout: the sidebar and the content pane. */
+function DesktopApp() {
   return (
-    <View class="flex-row items-center gap-3 border-b border-border bg-sidebar px-3 py-2">
-      <View role="button" accessibilityLabel="Menu" testID="nav-menu" onPress={() => menuOpen.set(!menuOpen())} class="rounded-md px-2 py-1 active:bg-sidebar-accent">
-        <Text class="text-lg text-sidebar-foreground">{menuOpen() ? "✕" : "☰"}</Text>
+    <View
+      class="flex-1 flex-row bg-background"
+      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
+    >
+      <Sidebar />
+      <View class="flex-1">
+        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
+          <Scroll class="flex-1">
+            <View class="gap-4 p-6">{Content()}</View>
+          </Scroll>
+        </If>
       </View>
-      <Text class="flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
-        {menuOpen() ? "Fluid Client" : where()}
-      </Text>
     </View>
   );
 }
 
 export function App() {
   void loadAgents().then(startPolling);
-  // Choosing a place in the menu closes it; opening an agent keeps it open
-  // so its sections can be picked.
-  let last = untracked(view);
-  effect(() => {
-    const v = view();
-    const prev = last;
-    last = v;
-    if (prev.kind === "agent" && v.kind === "agent" && prev.id !== v.id) return;
-    if (prev.kind === "fleet" && v.kind === "agent") return;
-    menuOpen.set(false);
-  });
-  const pad = () => (compact() ? "gap-4 p-4" : "gap-4 p-6");
   return (
-    <View
-      class={`flex-1 bg-background ${compact() ? "" : "flex-row"}`}
-      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
-    >
-      <If when={compact()} else={<Sidebar />}>
-        <TopBar />
-      </If>
-      <View class="flex-1">
-        <If when={compact() && menuOpen()} else={
-          <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
-            <Scroll class="flex-1">
-              <View class={pad()}>{Content()}</View>
-            </Scroll>
-          </If>
-        }>
-          <Sidebar full />
+    <View class="flex-1 bg-background">
+      <If when={compact()} else={<DesktopApp />}>
+        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
+          <MobileApp />
         </If>
-      </View>
+      </If>
       <AgentForm />
       <Toaster />
     </View>

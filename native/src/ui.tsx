@@ -1,13 +1,66 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
-import { safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
-import { AlertDialog, Dialog, Input } from "nsh/base";
+import { platform, safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
+import { AlertDialog, Dialog, Input, Sheet } from "nsh/base";
+import { Haptics } from "nsh/mobile";
+import { compact } from "./store";
 
-/** A centred modal panel with a title bar, a close button and scrolling content. */
-/** Phones and narrow windows (below 760 points wide). */
-export const compact = () => windowSize().width < 760;
+export { compact };
 
-export function Modal(props: { open: boolean; title: string; onClose: () => void; width?: number; children?: JSX.Element; footer?: JSX.Element }) {
+const mobileOS = platform.os === "ios" || platform.os === "android";
+
+type ModalProps = { open: boolean; title: string; onClose: () => void; width?: number; children?: JSX.Element; footer?: JSX.Element };
+
+/** A modal: a centred panel on a wide window; on a phone a bottom sheet
+ * that is swiped down to close. Both have a title, a close button and
+ * scrolling content. */
+export function Modal(props: ModalProps) {
+  return (
+    <If when={compact()} else={<CentredModal {...props} />}>
+      <SheetModal {...props} />
+    </If>
+  );
+}
+
+function SheetModal(props: ModalProps) {
+  return (
+    <Sheet
+      open={props.open}
+      side="bottom"
+      detents={[{ fraction: 0.92 }]}
+      closeOnSwipe
+      grabber
+      grabberClass="items-center pb-1 pt-2"
+      grabberContent={<View class="h-1.5 w-10 rounded-full bg-muted-foreground/30" />}
+      grabberAccessibilityLabel="Sheet height"
+      accessibilityLabel={props.title}
+      onOpenChange={({ open }) => {
+        if (!open) props.onClose();
+      }}
+      backdropClass="bg-black/40"
+      popupClass="rounded-t-2xl bg-popover"
+      footer={props.footer ? <View class="flex-row flex-wrap justify-end gap-2 border-t border-border px-4 pt-3">{props.footer}</View> : undefined}
+      footerStyle={{ paddingBottom: safeArea().bottom + 12 }}
+    >
+      <View class="flex-1">
+        <View class="flex-row items-center gap-2 px-4 pb-3">
+          <Text class="flex-1 text-lg font-semibold text-popover-foreground" style={{ numberOfLines: 1 }}>
+            {props.title}
+          </Text>
+          <View role="button" accessibilityLabel="Close" onPress={props.onClose} hitSlop={8} class="h-8 w-8 items-center justify-center rounded-full bg-secondary active:bg-accent">
+            <Text class="text-sm text-muted-foreground">✕</Text>
+          </View>
+        </View>
+        <Scroll testID="modal-body" style={{ flex: 1 }}>
+          <View class="gap-3 px-4 pb-6">{props.children}</View>
+          <View testID="modal-end" style={{ height: props.footer ? 1 : safeArea().bottom + 1 }} />
+        </Scroll>
+      </View>
+    </Sheet>
+  );
+}
+
+function CentredModal(props: ModalProps) {
   return (
     <Dialog
       open={props.open}
@@ -82,18 +135,20 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" :
 
 export type Tone = "ok" | "warn" | "bad" | "info" | "muted";
 
+// The admin console's lozenges: a tinted background and a darker text of
+// the same hue (theme tokens, light and dark).
 const toneBox: Record<Tone, string> = {
-  ok: "bg-emerald-500/15 border-emerald-500/30",
-  warn: "bg-amber-500/15 border-amber-500/30",
-  bad: "bg-red-500/15 border-red-500/30",
-  info: "bg-sky-500/15 border-sky-500/30",
-  muted: "bg-muted border-border",
+  ok: "bg-success border-transparent",
+  warn: "bg-warning border-transparent",
+  bad: "bg-danger border-transparent",
+  info: "bg-info border-transparent",
+  muted: "bg-secondary border-transparent",
 };
 const toneText: Record<Tone, string> = {
-  ok: "text-emerald-600 dark:text-emerald-400",
-  warn: "text-amber-600 dark:text-amber-400",
-  bad: "text-red-600 dark:text-red-400",
-  info: "text-sky-600 dark:text-sky-400",
+  ok: "text-success-foreground",
+  warn: "text-warning-foreground",
+  bad: "text-danger-foreground",
+  info: "text-info-foreground",
   muted: "text-muted-foreground",
 };
 
@@ -132,14 +187,14 @@ export function deliveryTone(s?: string): Tone {
 export function Badge(props: { text: string; tone?: Tone }) {
   const t = () => props.tone ?? "muted";
   return (
-    <View class={`self-start rounded-md border px-1.5 py-0.5 ${toneBox[t()]}`}>
-      <Text class={`text-xs font-medium ${toneText[t()]}`}>{props.text}</Text>
+    <View class={`self-start rounded border px-1.5 py-0.5 ${toneBox[t()]}`}>
+      <Text class={`text-[11px] font-bold uppercase ${toneText[t()]}`}>{props.text}</Text>
     </View>
   );
 }
 
 export function Dot(props: { state: "unknown" | "checking" | "up" | "down" }) {
-  const c = () => ({ up: "bg-emerald-500", down: "bg-red-500", checking: "bg-amber-400", unknown: "bg-muted-foreground/40" })[props.state];
+  const c = () => ({ up: "bg-[#22a06b]", down: "bg-destructive", checking: "bg-[#e2b203]", unknown: "bg-muted-foreground/40" })[props.state];
   return <View accessibilityLabel={props.state} class={`h-2 w-2 rounded-full ${c()}`} />;
 }
 
@@ -160,10 +215,12 @@ export function Btn(props: {
       primary: "bg-primary active:bg-primary/85 hover:bg-primary/90",
       secondary: "bg-secondary border border-border hover:bg-accent active:bg-accent/80",
       ghost: "hover:bg-accent active:bg-accent/80",
-      danger: "bg-red-600 hover:bg-red-600/90 active:bg-red-700",
+      danger: "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
     })[v()];
   const txt = () => ({ primary: "text-primary-foreground", secondary: "text-secondary-foreground", ghost: "text-foreground", danger: "text-white" })[v()];
   const off = () => !!(props.disabled || props.busy);
+  const size = () =>
+    compact() ? (props.small ? "h-9 rounded-lg px-3.5" : "h-11 rounded-xl px-5") : props.small ? "h-7 rounded px-2.5" : "h-8 rounded px-3";
   return (
     <View
       role="button"
@@ -172,9 +229,9 @@ export function Btn(props: {
         if (!off()) props.onPress();
       }}
       accessibilityState={{ disabled: off(), busy: !!props.busy }}
-      class={`flex-row items-center justify-center rounded-md ${props.small ? "h-7 px-2.5" : "h-8 px-3"} ${box()} ${off() ? "opacity-50" : ""}`}
+      class={`flex-row items-center justify-center ${size()} ${box()} ${off() ? "opacity-50" : ""}`}
     >
-      <Text class={`${props.small ? "text-xs" : "text-sm"} font-medium ${txt()}`}>{props.busy ? "…" : props.label}</Text>
+      <Text class={`${compact() ? (props.small ? "text-sm" : "text-[15px]") : props.small ? "text-xs" : "text-sm"} font-medium ${txt()}`}>{props.busy ? "…" : props.label}</Text>
     </View>
   );
 }
@@ -194,7 +251,7 @@ export function Field(props: {
 }) {
   return (
     <View class="gap-1.5">
-      {props.label ? <Text class="text-xs font-medium text-muted-foreground">{props.label}</Text> : null}
+      {props.label ? <Text class={`${compact() ? "text-[13px]" : "text-xs"} font-medium text-muted-foreground`}>{props.label}</Text> : null}
       <Input
         testID={props.testID}
         value={props.value}
@@ -205,8 +262,8 @@ export function Field(props: {
         multiline={props.multiline}
         autoCapitalize="none"
         autoCorrect={false}
-        class={`rounded-md border border-input bg-background px-2.5 text-sm text-foreground focus:border-ring ${props.mono ? "font-mono" : ""} ${
-          props.multiline ? "py-2" : "h-8"
+        class={`border border-input bg-background text-foreground focus:border-ring ${props.mono ? "font-mono" : ""} ${
+          compact() ? `rounded-xl px-3.5 ${props.mono ? "text-sm" : "text-base"} ${props.multiline ? "py-3" : "h-12"}` : `rounded px-2.5 text-sm ${props.multiline ? "py-2" : "h-8"}`
         }`}
         style={props.multiline ? { height: (props.rows ?? 12) * 18 + 16 } : undefined}
       />
@@ -216,6 +273,22 @@ export function Field(props: {
 }
 
 export function Card(props: { title?: string; right?: JSX.Element; children?: JSX.Element; class?: string }) {
+  return (
+    <If when={compact()} else={<WideCard {...props} />}>
+      <View class="w-full gap-2">
+        {props.title || props.right ? (
+          <View class="min-h-[28px] flex-row items-end gap-2 px-4">
+            <Text class="flex-1 text-[13px] font-semibold uppercase text-muted-foreground">{props.title ?? ""}</Text>
+            {props.right}
+          </View>
+        ) : null}
+        <View class="gap-3 rounded-2xl bg-card p-4">{props.children}</View>
+      </View>
+    </If>
+  );
+}
+
+function WideCard(props: { title?: string; right?: JSX.Element; children?: JSX.Element; class?: string }) {
   return (
     <View class={`rounded-lg border border-border bg-card ${props.class ?? ""}`}>
       {props.title ? (
@@ -231,7 +304,7 @@ export function Card(props: { title?: string; right?: JSX.Element; children?: JS
 
 export function Stat(props: { label: string; value: string | number; tone?: Tone; hint?: string }) {
   return (
-    <View class="min-w-[150px] flex-1 gap-1 rounded-lg border border-border bg-card px-4 py-3">
+    <View class={`min-w-[150px] flex-1 gap-1 bg-card px-4 py-3 ${compact() ? "rounded-2xl" : "rounded-lg border border-border"}`}>
       <Text class="text-xs text-muted-foreground">{props.label}</Text>
       <Text class={`text-2xl font-semibold ${props.tone && props.tone !== "muted" ? toneText[props.tone] : "text-card-foreground"}`}>{String(props.value)}</Text>
       {props.hint ? <Text class="text-xs text-muted-foreground">{props.hint}</Text> : null}
@@ -241,7 +314,7 @@ export function Stat(props: { label: string; value: string | number; tone?: Tone
 
 export function Empty(props: { text: string; children?: JSX.Element }) {
   return (
-    <View class="items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-10">
+    <View class={`items-center justify-center gap-3 px-6 py-10 ${compact() ? "rounded-2xl bg-card" : "rounded-lg border border-dashed border-border"}`}>
       <Text class="text-center text-sm text-muted-foreground">{props.text}</Text>
       {props.children}
     </View>
@@ -250,7 +323,7 @@ export function Empty(props: { text: string; children?: JSX.Element }) {
 
 export function ErrorBox(props: { text: string }) {
   return (
-    <View class={`rounded-md border px-3 py-2 ${toneBox.bad}`}>
+    <View class={`rounded-lg border px-3 py-2 ${toneBox.bad}`}>
       <Text class={`text-sm ${toneText.bad}`}>{props.text}</Text>
     </View>
   );
@@ -272,8 +345,8 @@ export function KV(props: { rows: [string, string | number | undefined | null][]
       {props.rows
         .filter(([, v]) => v !== undefined && v !== null && v !== "")
         .map(([k, v]) => (
-          <View class="flex-row gap-3">
-            <Text class="w-40 text-sm text-muted-foreground">{k}</Text>
+          <View class={compact() ? "gap-0.5" : "flex-row gap-3"}>
+            <Text class={compact() ? "text-[13px] text-muted-foreground" : "w-40 text-sm text-muted-foreground"}>{k}</Text>
             <View class="flex-1" selectable>
               <Text class="text-sm text-foreground">{String(v)}</Text>
             </View>
@@ -285,7 +358,7 @@ export function KV(props: { rows: [string, string | number | undefined | null][]
 
 export function Code(props: { text: string }) {
   return (
-    <View class="rounded-md border border-border bg-muted px-3 py-2" selectable>
+    <View class={`border border-border bg-muted px-3 py-2 ${compact() ? "rounded-xl" : "rounded"}`} selectable>
       <Text class="font-mono text-xs text-foreground">{props.text}</Text>
     </View>
   );
@@ -295,15 +368,18 @@ export function Code(props: { text: string }) {
 export function Segmented<T extends string>(props: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <Scroll horizontal class="max-w-full grow-0 self-start">
-    <View class="flex-row rounded-md border border-border bg-muted p-0.5">
+    <View class={`flex-row border border-border p-0.5 ${compact() ? "rounded-xl bg-secondary" : "rounded bg-muted"}`}>
       {props.options.map((o) => (
         <View
           role="tab"
           accessibilityState={{ selected: props.value === o.value }}
-          onPress={() => props.onChange(o.value)}
-          class={`rounded px-2.5 py-1 ${props.value === o.value ? "bg-background" : "hover:bg-background/60"}`}
+          onPress={() => {
+            if (mobileOS && props.value !== o.value) Haptics.selection();
+            props.onChange(o.value);
+          }}
+          class={`${compact() ? "rounded-lg px-3.5 py-2" : "rounded px-2.5 py-1"} ${props.value === o.value ? "bg-background" : "hover:bg-background/60"}`}
         >
-          <Text class={`text-xs font-medium ${props.value === o.value ? "text-foreground" : "text-muted-foreground"}`}>{o.label}</Text>
+          <Text class={`${compact() ? "text-sm" : "text-xs"} font-medium ${props.value === o.value ? "text-foreground" : "text-muted-foreground"}`}>{o.label}</Text>
         </View>
       ))}
     </View>
@@ -314,13 +390,34 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
 /** A page's header: the title, the description under it, then its actions. */
 export function PageHeader(props: { title: string; subtitle?: string; right?: JSX.Element }) {
   return (
-    <View class="gap-3 pb-1">
+    <View class={compact() ? "gap-3 px-1" : "gap-3 pb-1"}>
       <View class="gap-0.5">
-        <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+        <If when={!compact()}>
+          <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+        </If>
         {props.subtitle ? <Text class="text-sm text-muted-foreground">{props.subtitle}</Text> : null}
       </View>
       {props.right ? <View class="flex-row flex-wrap items-center gap-2">{props.right}</View> : null}
     </View>
+  );
+}
+
+// ---------------------------------------------------------------- lists
+
+/** A list's box: separate bordered rows on a wide window; on a phone an
+ * inset grouped list, its rows divided by hairlines (the gaps show the
+ * border colour behind them). */
+export const listBox = () => (compact() ? "gap-px overflow-hidden rounded-2xl bg-border" : "gap-1");
+/** A row of such a list: pressable rows highlight while held on a phone. */
+export const rowBox = (pressable = true) =>
+  compact() ? `bg-card px-4 py-3 ${pressable ? "active:bg-secondary" : ""}` : `rounded border border-border bg-card px-3 py-2 ${pressable ? "hover:border-ring" : ""}`;
+
+/** The chevron that ends a row that opens something, on a phone. */
+export function Chevron() {
+  return (
+    <If when={compact()}>
+      <Text class="text-lg text-muted-foreground/60">›</Text>
+    </If>
   );
 }
 
@@ -331,6 +428,7 @@ let toastId = 0;
 export function flash(text: string, tone: Tone = "ok") {
   const id = ++toastId;
   toast.set({ text, tone, id });
+  if (mobileOS) Haptics.notification(tone === "bad" ? "error" : tone === "warn" ? "warning" : "success");
   setTimeout(() => {
     if (toast()?.id === id) toast.set(null);
   }, 4000);
@@ -339,8 +437,8 @@ export function flash(text: string, tone: Tone = "ok") {
 export function Toaster() {
   return (
     <If when={toast()}>
-      <View class="absolute bottom-4 right-4 max-w-[420px]">
-        <View class={`rounded-md border px-3 py-2 ${toneBox[toast()?.tone ?? "info"]} bg-popover`}>
+      <View class={compact() ? "absolute left-4 right-4" : "absolute bottom-4 right-4 max-w-[420px]"} style={compact() ? { bottom: safeArea().bottom + 16 } : undefined}>
+        <View class={`border px-3 py-2 shadow-lg ${compact() ? "rounded-xl py-3" : "rounded"} ${toneBox[toast()?.tone ?? "info"]}`}>
           <Text class={`text-sm ${toneText[toast()?.tone ?? "info"]}`}>{toast()?.text ?? ""}</Text>
         </View>
       </View>

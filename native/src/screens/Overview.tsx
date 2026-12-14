@@ -2,7 +2,7 @@
 import { Text, View } from "nsh";
 import { type Agent, api } from "../api";
 import { loader } from "../load";
-import { check, healthOf, view } from "../store";
+import { check, go, healthOf } from "../store";
 import { Badge, Btn, Card, ErrorBox, fmtAgo, fmtTime, fmtUptime, KV, levelTone, NoteRow, PageHeader, Stat, statusTone } from "../ui";
 
 export function Overview(props: { agent: Agent }) {
@@ -45,7 +45,7 @@ export function Overview(props: { agent: Agent }) {
               .map((i) => (
                 <View
                   role="button"
-                  onPress={() => view.set({ kind: "agent", id: a.id, section: "logs" })}
+                  onPress={() => go({ kind: "agent", id: a.id, section: "logs" })}
                   class="flex-row items-center gap-3 rounded px-1 py-1 hover:bg-accent"
                 >
                   <Text class="w-28 text-sm text-foreground">{i.key}</Text>

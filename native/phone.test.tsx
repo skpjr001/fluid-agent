@@ -1,5 +1,5 @@
 // Every screen at phone widths: nothing runs off the right edge or is
-// squeezed to nothing (the Deliveries status filter scrolls sideways).
+// squeezed to nothing (status filters scroll sideways).
 import { expect, open, test } from "nsh/test";
 const A = "http://agent-a.test:9000";
 const st = { version: "v0.6.2", started_at: "2026-12-14T06:00:00Z", uptime_sec: 3600, active_tunnels: 0, logs_dropped: 0, tracing: false,
@@ -34,12 +34,12 @@ for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async 
       if (l.x + l.width > W + 0.5 || l.x < -0.5 || (l.width < 6 && t.length > 1)) report.push(`${where}: "${t.slice(0, 50)}" x=${Math.round(l.x)} w=${Math.round(l.width)}`);
     }
   };
-  await app.waitFor("v0.6.2");
-  scan("fleet");
-  await app.press("nav-menu");
+  await app.waitFor("v0.6.2 · up 1h 0m");
+  scan("agents");
   await app.press("nav-agent-mumbai-1");
+  await app.waitFor("Connected");
+  scan("agent");
   for (const s of ["overview", "events", "deliveries", "logs", "webhooks", "ingest", "profiles", "proxy", "access", "system"]) {
-    if (!app.shows(`nav-${s}`)) await app.press("nav-menu");
     await app.press(`nav-${s}`);
     await app.wait(50);
     scan(s);
@@ -49,7 +49,10 @@ for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async 
       expect(l.x + l.width).toBeLessThanOrEqual(W);
       await app.press("text:Delivered");
     }
+    await app.back();
   }
   // Before scrolling, the filter's last option may sit past the edge.
-  expect(report.filter((r) => !r.startsWith('deliveries: "Delivered"'))).toEqual([]);
+  // Status filters scroll sideways, so their last options may start past the edge.
+  const filterOption = /^(events|deliveries): "(Pending|In flight|Delivered|Failed|Retrying|Dead)"/;
+  expect(report.filter((r) => !filterOption.test(r))).toEqual([]);
 });
