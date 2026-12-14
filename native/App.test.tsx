@@ -167,3 +167,21 @@ test("a viewer token gets a read-only console", async () => {
   await app.waitFor("Read only: this agent's token is a viewer token.");
   expect(app.shows("resource-save")).toBe(false);
 });
+
+test("on a phone the sidebar is a menu", async () => {
+  const app = await open("./App.tsx", {
+    width: 412,
+    height: 915,
+    platform: "android",
+    storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
+    network: { ...agentA, [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } } },
+  });
+  await app.waitFor("v0.6.2");
+  expect(app.shows("nav-agent-mumbai-1")).toBe(false);
+  await app.press("nav-menu");
+  await app.press("nav-agent-mumbai-1"); // opens the agent; the menu stays for its sections
+  await app.press("nav-logs");
+  await app.waitFor("mumbai-1 · Logs");
+  await app.waitFor("No log entries match.");
+  expect(app.shows("nav-logs")).toBe(false);
+});

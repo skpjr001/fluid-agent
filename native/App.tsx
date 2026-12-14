@@ -1,7 +1,7 @@
 // Fluid Client: one window for many fluid-agents. The sidebar lists the
 // agents (each with its own console URL and token) and, for the one open,
 // the same sections as the agent's built-in console.
-import { mount, Scroll, Text, untracked, View } from "nsh";
+import { effect, mount, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import { Window } from "nsh/desktop";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
@@ -15,7 +15,11 @@ import { Deliveries, Events } from "./src/screens/Traffic";
 import { agentById, agents, editing, healthOf, loadAgents, loaded, SECTIONS, startPolling, view } from "./src/store";
 import { Badge, Dot, Toaster } from "./src/ui";
 
-function Sidebar() {
+/** Phones and narrow windows: the sidebar becomes a menu behind ☰. */
+const compact = () => windowSize().width < 760;
+const menuOpen = signal(false);
+
+function Sidebar(props: { full?: boolean }) {
   const isFleet = () => view().kind === "fleet";
   const openId = () => {
     const v = view();
@@ -26,7 +30,7 @@ function Sidebar() {
     return v.kind === "agent" ? v.section : null;
   };
   return (
-    <View class="w-[248px] border-r border-sidebar-border bg-sidebar">
+    <View class={props.full ? "flex-1 bg-sidebar" : "w-[248px] border-r border-sidebar-border bg-sidebar"}>
       <View class="flex-row items-center gap-2 px-4 pb-2 pt-4">
         <Text class="flex-1 text-base font-semibold text-sidebar-foreground">Fluid Client</Text>
       </View>
@@ -117,16 +121,57 @@ function Content() {
   }
 }
 
+/** The compact top bar: ☰ and where you are. */
+function TopBar() {
+  const where = () => {
+    const v = view();
+    if (v.kind === "fleet") return "All agents";
+    const a = agentById(v.id);
+    return `${a?.name ?? ""} · ${SECTIONS.find((s) => s.key === v.section)?.label ?? ""}`;
+  };
+  return (
+    <View class="flex-row items-center gap-3 border-b border-border bg-sidebar px-3 py-2">
+      <View role="button" accessibilityLabel="Menu" testID="nav-menu" onPress={() => menuOpen.set(!menuOpen())} class="rounded-md px-2 py-1 active:bg-sidebar-accent">
+        <Text class="text-lg text-sidebar-foreground">{menuOpen() ? "✕" : "☰"}</Text>
+      </View>
+      <Text class="flex-1 text-sm font-medium text-sidebar-foreground" style={{ numberOfLines: 1 }}>
+        {menuOpen() ? "Fluid Client" : where()}
+      </Text>
+    </View>
+  );
+}
+
 export function App() {
   void loadAgents().then(startPolling);
+  // Choosing a place in the menu closes it; opening an agent keeps it open
+  // so its sections can be picked.
+  let last = untracked(view);
+  effect(() => {
+    const v = view();
+    const prev = last;
+    last = v;
+    if (prev.kind === "agent" && v.kind === "agent" && prev.id !== v.id) return;
+    if (prev.kind === "fleet" && v.kind === "agent") return;
+    menuOpen.set(false);
+  });
+  const pad = () => (compact() ? "gap-4 p-4" : "gap-4 p-6");
   return (
-    <View class="flex-1 flex-row bg-background">
-      <Sidebar />
+    <View
+      class={`flex-1 bg-background ${compact() ? "" : "flex-row"}`}
+      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
+    >
+      <If when={compact()} else={<Sidebar />}>
+        <TopBar />
+      </If>
       <View class="flex-1">
-        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
-          <Scroll class="flex-1">
-            <View class="gap-4 p-6">{Content()}</View>
-          </Scroll>
+        <If when={compact() && menuOpen()} else={
+          <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
+            <Scroll class="flex-1">
+              <View class={pad()}>{Content()}</View>
+            </Scroll>
+          </If>
+        }>
+          <Sidebar full />
         </If>
       </View>
       <AgentForm />
