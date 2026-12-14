@@ -43,7 +43,7 @@ export function System(props: { agent: Agent }) {
             {errors().map(([file, err]) => (
               <View class="gap-0.5 border-b border-border pb-2">
                 <Text class="font-mono text-xs text-foreground">{file}</Text>
-                <Text class="text-sm text-red-600 dark:text-red-400">{err}</Text>
+                <Text class="text-sm text-danger-foreground">{err}</Text>
               </View>
             ))}
           </If>

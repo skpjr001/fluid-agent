@@ -51,6 +51,12 @@ for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async 
     }
     await app.back();
   }
+  await app.press("tab-activity");
+  await app.waitFor("WARNINGS AND ERRORS");
+  scan("activity");
+  await app.press("tab-settings");
+  await app.waitFor("Tokens stay on this device");
+  scan("settings");
   // Before scrolling, the filter's last option may sit past the edge.
   // Status filters scroll sideways, so their last options may start past the edge.
   const filterOption = /^(events|deliveries): "(Pending|In flight|Delivered|Failed|Retrying|Dead)"/;

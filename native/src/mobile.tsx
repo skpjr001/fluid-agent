@@ -1,19 +1,68 @@
 // The phone layout: a native navigation stack (the system header, swipe
 // back on iOS, predictive back on Android). Agents → an agent's page of
 // sections → a section. Every page pulls to refresh.
-import { safeArea, Scroll, signal, Text, View, type JSX } from "nsh";
-import { NavPage, NavStack } from "nsh/base";
-import type { Agent } from "./api";
-import { reloadAll } from "./load";
+import { appInfo, Image, platform, safeArea, Scroll, signal, Text, token, View, type JSX } from "nsh";
+import { createNavStack, NavPage, NavStack } from "nsh/base";
+import { Haptics } from "nsh/mobile";
+import logo from "../assets/logo.svg";
+import tabActivity from "../assets/tab-activity.svg";
+import tabAgents from "../assets/tab-agents.svg";
+import tabSettings from "../assets/tab-settings.svg";
+import { type Agent, api, type LogRow } from "./api";
+import { loader, reloadAll } from "./load";
 import { Access } from "./screens/Access";
-import { Logs } from "./screens/Logs";
+import { LogPanel, Logs } from "./screens/Logs";
 import { Overview } from "./screens/Overview";
 import { Proxy } from "./screens/Proxy";
 import { Resources } from "./screens/Resources";
 import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
-import { agentById, agents, check, checkAll, editing, go, healthOf, nav, type Route, type Section, SECTIONS } from "./store";
-import { Badge, Btn, Dot, ErrorBox, fmtAgo, fmtUptime, plural, type Tone } from "./ui";
+import { agentById, agents, appearance, check, checkAll, editing, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
+import { Badge, Btn, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, levelTone, plural, Segmented, statusTone, type Tone } from "./ui";
+
+/** The root pages' header title: the logo and the app's name. */
+function BrandTitle() {
+  return (
+    <View class="flex-row items-center gap-2.5">
+      <Image src={logo} accessibilityLabel="" style={{ width: 28, height: 28 }} />
+      <Text class="text-[18px] font-bold text-foreground">Fluid Agent</Text>
+    </View>
+  );
+}
+
+/** A header title with a line under it: where you are, and in what. */
+function HeaderTitle(props: { title: string; subtitle?: string; dot?: "unknown" | "checking" | "up" | "down" }) {
+  return (
+    <View class="gap-px">
+      <Text class="text-[17px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+        {props.title}
+      </Text>
+      {props.subtitle ? (
+        <View class="flex-row items-center gap-1.5">
+          {props.dot ? <Dot state={props.dot} /> : null}
+          <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {props.subtitle}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A round, filled header button (the page's main action). */
+function HeaderAction(props: { label: string; glyph: string; onPress: () => void; testID?: string }) {
+  return (
+    <View role="button" accessibilityLabel={props.label} testID={props.testID} onPress={props.onPress} hitSlop={10} class="h-9 w-9 items-center justify-center rounded-full bg-primary active:bg-primary/80">
+      <Text class="text-[22px] font-medium text-primary-foreground" style={{ marginTop: -2 }}>
+        {props.glyph}
+      </Text>
+    </View>
+  );
+}
+
+/** The system header's look on every page: the page's background, the
+ * admin blue for its buttons. */
+const headerLook = { headerClass: "bg-background text-foreground tint-primary", headerShadowVisible: true } as const;
 
 /** A text button in the system header. */
 function HeaderButton(props: { label: string; onPress: () => void; testID?: string }) {
@@ -38,7 +87,7 @@ function Page(props: { onRefresh: () => Promise<unknown>; children?: JSX.Element
         void props.onRefresh().finally(() => refreshing.set(false));
       }}
     >
-      <View class="gap-6 px-4 pt-3" style={{ paddingBottom: safeArea().bottom + 32 }}>
+      <View class="gap-6 px-4 pb-8 pt-3">
         {props.children}
       </View>
     </Scroll>
@@ -99,12 +148,18 @@ function AgentsPage() {
   const dead = () => list().reduce((n, a) => n + (healthOf(a.id).status?.deliveries.dead ?? 0), 0);
   const cfgErrors = () => list().reduce((n, a) => n + Object.keys(healthOf(a.id).status?.config.errors ?? {}).length, 0);
   return (
-    <NavPage title="Agents" headerLargeTitle headerRight={<HeaderButton label="Add" testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}>
+    <NavPage
+      title="Agents"
+      {...headerLook}
+      headerTitle={<BrandTitle />}
+      headerRight={<HeaderAction label="Add agent" glyph="+" testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}
+    >
       <Page onRefresh={checkAll} testID="agents-page">
         <If
           when={list().length > 0}
           else={
             <View class="items-center gap-4 rounded-2xl bg-card px-6 py-10">
+              <Image src={logo} accessibilityLabel="Fluid Agent" style={{ width: 64, height: 64 }} />
               <Text class="text-center text-[15px] text-muted-foreground">No agents yet. Add one with its console URL and an admin token from its admin.json.</Text>
               <Btn label="Add agent" variant="primary" onPress={() => editing.set({ mode: "add" })} />
             </View>
@@ -202,6 +257,14 @@ function AgentPage(props: { id: string }) {
   return (
     <NavPage
       title={a()?.name ?? "Agent"}
+      {...headerLook}
+      headerTitle={
+        <HeaderTitle
+          title={a()?.name ?? "Agent"}
+          dot={h().state}
+          subtitle={h().state === "up" ? `Connected · ${s()?.version ?? ""}` : h().state === "down" ? "Unreachable" : "Checking…"}
+        />
+      }
       headerRight={
         <If when={a()}>
           <HeaderButton label="Edit" testID="agent-edit" onPress={() => editing.set({ mode: "edit", agent: a()! })} />
@@ -290,7 +353,7 @@ function SectionPage(props: { id: string; section: Section }) {
     }
   };
   return (
-    <NavPage title={label}>
+    <NavPage title={label} {...headerLook} headerTitle={<HeaderTitle title={label} subtitle={a?.name} dot={a ? healthOf(a.id).state : undefined} />}>
       <Page onRefresh={() => Promise.all([reloadAll(), a ? check(a) : undefined])}>
         <View class="gap-5">{body()}</View>
       </Page>
@@ -298,16 +361,223 @@ function SectionPage(props: { id: string; section: Section }) {
   );
 }
 
+// ---------------------------------------------------------------- activity
+
+type Problem = { agent: Agent; title: string; detail: string; tone: Tone; section: Section };
+
+/** What needs attention across the agents: down, dead deliveries, config errors. */
+const problems = (): Problem[] =>
+  agents().flatMap((a) => {
+    const h = healthOf(a.id);
+    const st = h.status;
+    const out: Problem[] = [];
+    if (h.state === "down") out.push({ agent: a, title: `${a.name} is unreachable`, detail: h.error ?? "", tone: "bad", section: "system" });
+    if (st?.deliveries.dead) out.push({ agent: a, title: `${plural(st.deliveries.dead, "dead delivery")} on ${a.name}`.replace("deliverys", "deliveries"), detail: "out of retries: retry them from Deliveries", tone: "bad", section: "deliveries" });
+    const errs = Object.keys(st?.config.errors ?? {}).length;
+    if (errs) out.push({ agent: a, title: `${plural(errs, "config error")} on ${a.name}`, detail: "a file did not load", tone: "warn", section: "system" });
+    return out;
+  });
+
+function ActivityPage() {
+  const shown = signal<{ agent: Agent; id: number } | null>(null);
+  const feed = loader(async () => {
+    const lists = await Promise.all(
+      agents().map(async (agent) => {
+        try {
+          return (await api.logs(agent, { level: "warn", since: "24h", limit: 30 })).items.map((l) => ({ agent, l }));
+        } catch {
+          return [] as { agent: Agent; l: LogRow }[];
+        }
+      }),
+    );
+    return lists
+      .flat()
+      .sort((x, y) => Date.parse(y.l.ts) - Date.parse(x.l.ts))
+      .slice(0, 100);
+  });
+  return (
+    <NavPage title="Activity" {...headerLook} headerTitle={<HeaderTitle title="Activity" subtitle="Every agent, last 24 hours" />}>
+      <Page onRefresh={() => Promise.all([feed.reload(), checkAll()])} testID="activity-page">
+        <Group title="Needs attention">
+          <If
+            when={problems().length > 0}
+            else={
+              <View class="flex-row items-center gap-3 bg-card px-4 py-3.5">
+                <Dot state="up" />
+                <Text class="flex-1 text-[15px] text-card-foreground">All agents are healthy</Text>
+              </View>
+            }
+          >
+            {problems().map((p) => (
+              <Row
+                title={p.title}
+                detail={p.detail}
+                leading={<Dot state={p.tone === "bad" ? "down" : "checking"} />}
+                onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section })}
+              />
+            ))}
+          </If>
+        </Group>
+        <Group title="Warnings and errors">
+          <If when={(feed.data() ?? []).length === 0}>
+            <View class="bg-card px-4 py-3.5">
+              <Text class="text-[15px] text-muted-foreground">{feed.loading() && !feed.data() ? "Loading…" : "Nothing in the last 24 hours."}</Text>
+            </View>
+          </If>
+          {(feed.data() ?? []).map(({ agent, l }) => (
+            <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
+              <View class="flex-1 gap-1.5">
+                <View class="flex-row flex-wrap items-center gap-1.5">
+                  <Badge text={l.level} tone={levelTone(l.level)} />
+                  <Badge text={l.kind} />
+                  {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
+                  <Text class="flex-1 text-right text-xs text-muted-foreground">{fmtTime(l.ts).slice(5, 16)}</Text>
+                </View>
+                <Text class="text-[15px] text-foreground" style={{ numberOfLines: 2 }}>
+                  {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
+                </Text>
+                <Text class="text-[13px] font-medium text-primary">{agent.name}</Text>
+              </View>
+              <Text class="text-xl text-muted-foreground/50">›</Text>
+            </View>
+          ))}
+        </Group>
+      </Page>
+      <If when={shown()}>
+        <LogPanel agent={shown()!.agent} id={shown()!.id} onClose={() => shown.set(null)} />
+      </If>
+    </NavPage>
+  );
+}
+
+// ---------------------------------------------------------------- settings
+
+function SettingsPage() {
+  return (
+    <NavPage title="Settings" {...headerLook} headerTitle={<HeaderTitle title="Settings" />}>
+      <Page onRefresh={checkAll} testID="settings-page">
+        <View class="items-center gap-2 rounded-2xl bg-card px-4 py-6">
+          <Image src={logo} accessibilityLabel="Fluid Agent" style={{ width: 72, height: 72 }} />
+          <Text class="text-xl font-bold text-card-foreground">Fluid Agent</Text>
+          <Text class="text-[13px] text-muted-foreground">{`Version ${appInfo().version ?? "dev"}`}</Text>
+          <Text class="text-center text-[13px] text-muted-foreground">Runs your fluid-agents through their console API.</Text>
+        </View>
+        <View class="gap-2">
+          <Text class="px-4 text-[13px] font-semibold uppercase text-muted-foreground">Appearance</Text>
+          <View class="rounded-2xl bg-card p-3">
+            <Segmented
+              value={appearance()}
+              onChange={setAppearance}
+              options={[
+                { value: "system", label: "System" },
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+              ]}
+            />
+          </View>
+        </View>
+        <Group title="Agents" footer="Agents are checked every 15 seconds while the app is open.">
+          {agents().map((a) => (
+            <Row title={a.name} detail={a.url} leading={<Dot state={healthOf(a.id).state} />} value="Edit" onPress={() => editing.set({ mode: "edit", agent: a })} />
+          ))}
+          <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[52px] flex-row items-center bg-card px-4 active:bg-secondary">
+            <Text class="text-[16px] font-medium text-primary">Add agent</Text>
+          </View>
+        </Group>
+        <Group title="Security">
+          <View class="gap-1 bg-card px-4 py-3">
+            <Text class="text-[15px] text-card-foreground">Tokens stay on this device</Text>
+            <Text class="text-[13px] text-muted-foreground">
+              Each agent's admin token is kept in this app's storage, in plain text. Prefer viewer tokens where you only watch, and rotate a token in the agent's admin.json if the device is lost.
+            </Text>
+          </View>
+        </Group>
+      </Page>
+    </NavPage>
+  );
+}
+
+// ---------------------------------------------------------------- tabs
+
+const activityNav = createNavStack<"activity">(["activity"]);
+const settingsNav = createNavStack<"settings">(["settings"]);
+
 // ---------------------------------------------------------------- stack
 
-export function MobileApp() {
+type TabItem = { key: string; title: string; icon: typeof tabAgents; badge?: string };
+
+/** The bottom navigation bar: an icon in a pill that fills when selected,
+ * its label under it, a badge; clear of the gesture bar. */
+function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: number) => void }) {
   return (
-    <NavStack state={nav} testID="stack" class="flex-1">
-      {(route: Route) => {
-        if (route.name === "agent") return <AgentPage id={route.id} />;
-        if (route.name === "section") return <SectionPage id={route.id} section={route.section} />;
-        return <AgentsPage />;
-      }}
-    </NavStack>
+    <View role="tablist" class="flex-row border-t border-border bg-background" style={{ paddingBottom: Math.max(safeArea().bottom, 6) }}>
+      {props.items.map((it, i) => (
+        <View
+          role="tab"
+          testID={`tab-${it.key}`}
+          accessibilityLabel={it.badge ? `${it.title}, ${it.badge} need attention` : it.title}
+          accessibilityState={{ selected: props.selected === i }}
+          onPress={() => props.onSelect(i)}
+          class="flex-1 items-center gap-1 pb-1 pt-2"
+        >
+          <View class={`h-8 w-16 items-center justify-center rounded-full ${props.selected === i ? "bg-accent" : ""}`}>
+            <Image
+              src={it.icon}
+              accessibilityLabel=""
+              style={{ width: 24, height: 24, tintColor: props.selected === i ? token("primary") : token("muted-foreground") }}
+            />
+            {it.badge ? (
+              <View class="absolute right-2 top-0 h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1">
+                <Text class="text-[10px] font-bold text-primary-foreground">{it.badge}</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text class={`text-xs ${props.selected === i ? "font-semibold text-primary" : "font-medium text-muted-foreground"}`}>{it.title}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Three tabs, each its own stack (kept while another shows),  over the bottom bar. */
+export function MobileApp() {
+  const pane = (i: number) => ({ flex: 1, display: tab() === i ? ("flex" as const) : ("none" as const) });
+  const count = () => problems().length;
+  return (
+    <View class="flex-1 bg-background">
+      <View style={pane(0)}>
+        <NavStack state={nav} testID="stack" class="flex-1">
+          {(route: Route) => {
+            if (route.name === "agent") return <AgentPage id={route.id} />;
+            if (route.name === "section") return <SectionPage id={route.id} section={route.section} />;
+            return <AgentsPage />;
+          }}
+        </NavStack>
+      </View>
+      <View style={pane(1)}>
+        <NavStack state={activityNav} class="flex-1">
+          {() => <ActivityPage />}
+        </NavStack>
+      </View>
+      <View style={pane(2)}>
+        <NavStack state={settingsNav} class="flex-1">
+          {() => <SettingsPage />}
+        </NavStack>
+      </View>
+      <BottomBar
+        selected={tab()}
+        onSelect={(i) => {
+          // The tab shown again: back to its first page, as the platforms do.
+          if (i === tab()) [nav, activityNav, settingsNav][i].popToRoot();
+          else if (platform.os === "ios" || platform.os === "android") Haptics.selection();
+          tab.set(i);
+        }}
+        items={[
+          { key: "agents", title: "Agents", icon: tabAgents },
+          { key: "activity", title: "Activity", icon: tabActivity, badge: count() ? String(count()) : undefined },
+          { key: "settings", title: "Settings", icon: tabSettings },
+        ]}
+      />
+    </View>
   );
 }

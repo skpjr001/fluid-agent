@@ -1,6 +1,6 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
-import { platform, safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
+import { cleanup, platform, safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
 import { AlertDialog, Dialog, Input, Sheet } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 import { compact } from "./store";
@@ -22,10 +22,33 @@ export function Modal(props: ModalProps) {
   );
 }
 
+/** The sheet shown: a sheet is drawn by `SheetHost` at the top of the
+ * app, over everything (the bottom bar too), not inside the page that
+ * opened it, which would clip it. */
+const sheetSlot = signal<ModalProps | null>(null);
+
 function SheetModal(props: ModalProps) {
+  sheetSlot.set(props);
+  cleanup(() => {
+    if (sheetSlot() === props) sheetSlot.set(null);
+  });
+  return null;
+}
+
+/** Where sheets are drawn: once, at the top of the phone layout. */
+export function SheetHost() {
+  return (
+    <If when={sheetSlot()}>
+      <SheetView p={sheetSlot()!} />
+    </If>
+  );
+}
+
+function SheetView(props: { p: ModalProps }) {
+  const p = props.p;
   return (
     <Sheet
-      open={props.open}
+      open={p.open}
       side="bottom"
       detents={[{ fraction: 0.92 }]}
       closeOnSwipe
@@ -33,27 +56,27 @@ function SheetModal(props: ModalProps) {
       grabberClass="items-center pb-1 pt-2"
       grabberContent={<View class="h-1.5 w-10 rounded-full bg-muted-foreground/30" />}
       grabberAccessibilityLabel="Sheet height"
-      accessibilityLabel={props.title}
+      accessibilityLabel={p.title}
       onOpenChange={({ open }) => {
-        if (!open) props.onClose();
+        if (!open) p.onClose();
       }}
       backdropClass="bg-black/40"
       popupClass="rounded-t-2xl bg-popover"
-      footer={props.footer ? <View class="flex-row flex-wrap justify-end gap-2 border-t border-border px-4 pt-3">{props.footer}</View> : undefined}
+      footer={p.footer ? <View class="flex-row flex-wrap justify-end gap-2 border-t border-border px-4 pt-3">{p.footer}</View> : undefined}
       footerStyle={{ paddingBottom: safeArea().bottom + 12 }}
     >
       <View class="flex-1">
         <View class="flex-row items-center gap-2 px-4 pb-3">
           <Text class="flex-1 text-lg font-semibold text-popover-foreground" style={{ numberOfLines: 1 }}>
-            {props.title}
+            {p.title}
           </Text>
-          <View role="button" accessibilityLabel="Close" onPress={props.onClose} hitSlop={8} class="h-8 w-8 items-center justify-center rounded-full bg-secondary active:bg-accent">
+          <View role="button" accessibilityLabel="Close" onPress={p.onClose} hitSlop={8} class="h-8 w-8 items-center justify-center rounded-full bg-secondary active:bg-accent">
             <Text class="text-sm text-muted-foreground">✕</Text>
           </View>
         </View>
         <Scroll testID="modal-body" style={{ flex: 1 }}>
-          <View class="gap-3 px-4 pb-6">{props.children}</View>
-          <View testID="modal-end" style={{ height: props.footer ? 1 : safeArea().bottom + 1 }} />
+          <View class="gap-3 px-4 pb-6">{p.children}</View>
+          <View testID="modal-end" style={{ height: p.footer ? 1 : safeArea().bottom + 1 }} />
         </Scroll>
       </View>
     </Sheet>
@@ -217,7 +240,7 @@ export function Btn(props: {
       ghost: "hover:bg-accent active:bg-accent/80",
       danger: "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
     })[v()];
-  const txt = () => ({ primary: "text-primary-foreground", secondary: "text-secondary-foreground", ghost: "text-foreground", danger: "text-white" })[v()];
+  const txt = () => ({ primary: "text-primary-foreground", secondary: "text-secondary-foreground", ghost: "text-foreground", danger: "text-primary-foreground" })[v()];
   const off = () => !!(props.disabled || props.busy);
   const size = () =>
     compact() ? (props.small ? "h-9 rounded-lg px-3.5" : "h-11 rounded-xl px-5") : props.small ? "h-7 rounded px-2.5" : "h-8 rounded px-3";

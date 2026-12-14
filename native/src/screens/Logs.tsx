@@ -175,7 +175,7 @@ function CompactRow(props: { l: LogRow; onPress: () => void }) {
   );
 }
 
-function LogPanel(props: { agent: Agent; id: number; onClose: () => void }) {
+export function LogPanel(props: { agent: Agent; id: number; onClose: () => void }) {
   const d = loader(() => api.log(props.agent, props.id));
   const l = () => d.data()?.log;
   const req = () => d.data()?.payload?.request;

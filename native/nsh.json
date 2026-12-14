@@ -1,12 +1,13 @@
 {
-  "name": "Fluid Client",
-  "id": "io.github.skpjr001.fluidclient",
+  "name": "Fluid Agent",
+  "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 1,
+  "build": 3,
+  "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
   "window": {
-    "title": "Fluid Client"
+    "title": "Fluid Agent"
   },
   "capabilities": {
     "network": {
@@ -99,6 +100,25 @@
         "info-foreground": "#85b8ff",
         "grouped": "#161a1d"
       }
+    }
+  },
+  "android": {
+    "usesCleartextTraffic": true,
+    "launchScreen": {
+      "background": {
+        "light": "#ffffff",
+        "dark": "#1d2125"
+      },
+      "image": "assets/splash.png"
+    }
+  },
+  "ios": {
+    "launchScreen": {
+      "background": {
+        "light": "#ffffff",
+        "dark": "#1d2125"
+      },
+      "image": "assets/splash.png"
     }
   }
 }

@@ -1,7 +1,8 @@
-// Fluid Client: one window for many fluid-agents. The sidebar lists the
+// Fluid Agent: one app for many fluid-agents. The sidebar lists the
 // agents (each with its own console URL and token) and, for the one open,
 // the same sections as the agent's built-in console.
-import { mount, safeArea, Scroll, Text, untracked, View } from "nsh";
+import { Image, mount, safeArea, Scroll, Text, untracked, View } from "nsh";
+import logo from "./assets/logo.svg";
 import { Window } from "nsh/desktop";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
@@ -13,8 +14,8 @@ import { Resources } from "./src/screens/Resources";
 import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { MobileApp } from "./src/mobile";
-import { agentById, agents, editing, go, healthOf, loadAgents, loaded, SECTIONS, startPolling, view } from "./src/store";
-import { Badge, compact, Dot, Toaster } from "./src/ui";
+import { agentById, agents, editing, go, healthOf, loadAgents, loadAppearance, loaded, SECTIONS, startPolling, view } from "./src/store";
+import { Badge, compact, Dot, SheetHost, Toaster } from "./src/ui";
 
 function Sidebar() {
   const isFleet = () => view().kind === "fleet";
@@ -27,9 +28,10 @@ function Sidebar() {
     return v.kind === "agent" ? v.section : null;
   };
   return (
-    <View class="w-[248px] border-r border-sidebar-border bg-sidebar">
+    <View testID="sidebar" class="w-[248px] border-r border-sidebar-border bg-sidebar">
       <View class="flex-row items-center gap-2 px-4 pb-2 pt-4">
-        <Text class="flex-1 text-base font-semibold text-sidebar-foreground">Fluid Client</Text>
+        <Image src={logo} accessibilityLabel="" style={{ width: 24, height: 24 }} />
+        <Text class="flex-1 text-base font-semibold text-foreground">Fluid Agent</Text>
       </View>
       <Scroll class="flex-1">
         <View class="gap-0.5 px-2 pb-4">
@@ -139,6 +141,7 @@ function DesktopApp() {
 
 export function App() {
   void loadAgents().then(startPolling);
+  void loadAppearance();
   return (
     <View class="flex-1 bg-background">
       <If when={compact()} else={<DesktopApp />}>
@@ -147,13 +150,16 @@ export function App() {
         </If>
       </If>
       <AgentForm />
+      <If when={compact()}>
+        <SheetHost />
+      </If>
       <Toaster />
     </View>
   );
 }
 
 mount(() => (
-  <Window id="main" title="Fluid Client" defaultSize={{ width: 1280, height: 820 }} minSize={{ width: 960, height: 600 }}>
+  <Window id="main" title="Fluid Agent" defaultSize={{ width: 1280, height: 820 }} minSize={{ width: 960, height: 600 }}>
     {App}
   </Window>
 ));

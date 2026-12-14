@@ -81,7 +81,7 @@ function AgentCard(props: { agent: Agent }) {
       <If
         when={h().state !== "down"}
         else={
-          <Text class="text-sm text-red-600 dark:text-red-400" style={{ numberOfLines: 3 }}>
+          <Text class="text-sm text-danger-foreground" style={{ numberOfLines: 3 }}>
             {h().error ?? "unreachable"}
           </Text>
         }

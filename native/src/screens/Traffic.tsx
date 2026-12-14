@@ -181,7 +181,7 @@ function DeliveryLine(props: { agent: Agent; d: DeliveryRow; onChanged: () => vo
         <Text class="text-xs text-muted-foreground">{`updated ${fmtTime(d.updated_at)}`}</Text>
         {d.status !== "delivered" && d.status !== "dead" ? <Text class="text-xs text-muted-foreground">{`next ${fmtTime(d.next_at)}`}</Text> : null}
         {d.last_error ? (
-          <Text class="flex-1 text-xs text-red-600 dark:text-red-400" style={{ numberOfLines: 1 }}>
+          <Text class="flex-1 text-xs text-danger-foreground" style={{ numberOfLines: 1 }}>
             {d.last_error}
           </Text>
         ) : null}

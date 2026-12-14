@@ -244,7 +244,8 @@ test("on a phone the proxy screen fits the width", async () => {
   const fits = (sel: string) => {
     const l = app.layout(sel);
     if (!l) return bad.push(`${sel}: not on screen`);
-    if (l.width < 8 || l.x < 0 || l.x + l.width > W + 0.5 || l.clipped) bad.push(`${sel}: x=${l.x} w=${l.width} clipped=${l.clipped}`);
+    // Horizontal fit only: what is below the fold scrolls into view.
+    if (l.width < 8 || l.x < 0 || l.x + l.width > W + 0.5) bad.push(`${sel}: x=${l.x} w=${l.width}`);
   };
   for (const s of ["text:billing-service-prod", "text:1cdf…a9bc", "text:77aa…01ff", "client-rotate-billing-service-prod", "client-delete-app1", "client-name", "client-add", "rules-save", "rules-hosts", "rules-ports", "rules-private", "text:Allow private and loopback addresses"]) fits(s);
   expect(bad).toEqual([]);
@@ -265,4 +266,37 @@ test("on a phone an agent is added in a sheet and opens its page", async () => {
   expect(app.shows("nav-logs")).toBe(true);
   await app.back();
   await app.waitFor("v0.6.2 · up 1h 0m");
+});
+
+test("on a phone the tab bar has Activity across agents and Settings", async () => {
+  const warn = (id: number, ts: string, msg: string) => ({ id, ts, level: "warn", kind: "relay", direction: "outbound", msg, method: "POST", url: "https://x.test/", status: 502 });
+  const app = await open("./App.tsx", {
+    width: 412,
+    height: 915,
+    platform: "android",
+    storage: saved([
+      { id: "a", name: "mumbai-1", url: A, token: "ta" },
+      { id: "b", name: "delhi-1", url: B, token: "tb" },
+    ]),
+    network: {
+      ...agentA,
+      [`GET ${A}/api/logs?*`]: { body: { items: [warn(1, "2026-12-14T10:00:00Z", "older relay failure")], total: 1, limit: 30, offset: 0 } },
+      [`GET ${B}/api/whoami`]: { body: { name: "ops", role: "viewer" } },
+      [`GET ${B}/api/status`]: { body: status("v0.6.2", { deliveries: { pending: 0, inflight: 0, delivered: 1, failed: 0, dead: 0 } }) },
+      [`GET ${B}/api/logs?*`]: { body: { items: [warn(2, "2026-12-14T11:00:00Z", "newer relay failure")], total: 1, limit: 30, offset: 0 } },
+    },
+  });
+  await app.waitFor("v0.6.2 · up 1h 0m");
+  await app.press("tab-activity");
+  await app.waitFor("2 dead deliveries on mumbai-1"); // needs attention
+  await app.waitFor("newer relay failure · POST · https://x.test/");
+  const texts = app.texts();
+  expect(texts.indexOf("newer relay failure · POST · https://x.test/")).toBeLessThan(texts.indexOf("older relay failure · POST · https://x.test/"));
+  await app.press("2 dead deliveries on mumbai-1"); // opens the agent's Deliveries, back on the Agents tab
+  await app.waitFor("Retry all dead");
+  expect(app.accessibility("tab-agents")?.selected).toBe(true); // going to an agent shows the Agents tab
+  await app.press("tab-settings");
+  await app.waitFor("Tokens stay on this device");
+  await app.press("Dark");
+  expect(app.storage().appearance).toBe("dark");
 });

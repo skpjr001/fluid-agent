@@ -1,6 +1,6 @@
 // App state: the agents (saved in the app's storage), which screen is shown,
 // and each agent's health, polled in the background.
-import { signal, Storage, windowSize } from "nsh";
+import { setColorScheme, signal, Storage, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import { type Agent, api, errText, type Role, type Status } from "./api";
 
@@ -57,12 +57,28 @@ export const compact = () => windowSize().width < 760;
 /** The mobile layout's pages: the agents, one agent, one of its sections. */
 export type Route = { name: "agents" } | { name: "agent"; id: string } | { name: "section"; id: string; section: Section };
 export const nav = createNavStack<Route>([{ name: "agents" }]);
+/** The mobile layout's tab: 0 Agents, 1 Activity, 2 Settings. */
+export const tab = signal(0);
+
+export type Appearance = "system" | "light" | "dark";
+/** Light, dark or the system's: the user's choice, kept in storage. */
+export const appearance = signal<Appearance>("system");
+export async function loadAppearance() {
+  const v = await Storage.getItem("appearance");
+  if (v === "light" || v === "dark") setAppearance(v);
+}
+export function setAppearance(v: Appearance) {
+  appearance.set(v);
+  setColorScheme(v);
+  void Storage.setItem("appearance", v);
+}
 
 /** Goes to `v`: the desktop's content pane, or the mobile layout's pages
  * (an agent opens its page of sections; a section is pushed over it). */
 export function go(v: View) {
   view.set(v);
   if (!compact()) return;
+  tab.set(0);
   if (v.kind === "fleet") return nav.popToRoot();
   if (v.section === "overview" && nav.routes().length <= 1) return nav.push({ name: "agent", id: v.id });
   nav.setRoutes([nav.routes()[0], { name: "agent", id: v.id }, { name: "section", id: v.id, section: v.section }]);

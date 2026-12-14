@@ -1,11 +1,13 @@
-# Fluid Client
+# Fluid Agent app
 
-A desktop app for running many fluid-agents from one window. Add each agent with its console URL and an admin token. The app then shows:
+<img src="assets/logo.svg" width="72" alt="Fluid Agent logo">
+
+A desktop and mobile app for running many fluid-agents from one place. Add each agent with its console URL and an admin token. The app then shows:
 
 - a fleet view: which agents are up, which are unreachable, dead deliveries, and config errors
 - for each agent, the same sections as its built-in console: Overview, Events, Deliveries, Logs (with live tail and captured requests/responses), Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access, and Status
 
-It is built with [NSH](https://nsh.dev/). The UI is TSX running on a native shell (GTK 4 on Linux, AppKit on macOS, WinUI on Windows), with no browser or webview. It talks to each agent through the same console API the built-in UI uses, so it needs nothing new on the agents.
+It is built with [NSH](https://nsh.dev/). The UI is TSX running on a native shell (GTK 4 on Linux, AppKit on macOS, WinUI on Windows, and the native views of Android and iOS), with no browser or webview. On a phone it is laid out as a mobile app: a bottom bar with **Agents**, **Activity** (what needs attention and the last day's warnings and errors across every agent) and **Settings** (appearance, your agents, about), each tab a page stack with the system header and back gesture, plus bottom sheets and pull to refresh. It talks to each agent through the same console API the built-in UI uses, so it needs nothing new on the agents.
 
 ## What each agent needs
 
@@ -33,9 +35,10 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 | Path | What it holds |
 |---|---|
 | `App.tsx` | the window; the desktop layout (sidebar and content pane) |
-| `src/mobile.tsx` | the phone layout: a native navigation stack (Agents → agent → section), pull to refresh |
+| `src/mobile.tsx` | the phone layout: the bottom bar and its tabs (Agents → agent → section, Activity, Settings), headers, pull to refresh |
 | `src/api.ts` | the console API client (Bearer token, timeouts, SSE stream parser) |
 | `src/store.ts` | saved agents, health polling (every 15 s), the current view |
+| `assets/` | the logo (`logo.svg`), the app icon (`icon.png`, 1024×1024) and launch image (`splash.png`) rendered from it, and the bottom bar's icons |
 | `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts |
 | `src/screens/` | one file per section, plus the add/edit agent form |
 
@@ -45,7 +48,17 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 nsh package . --target linux     # also: macos, windows
 ```
 
-This writes `.nsh/out/Fluid Client/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Client.tar.gz`.
+This writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Agent.tar.gz`. Add `--format deb` for a Debian package, `--format appimage` for an AppImage, or use `--target android` for an APK.
+
+## Light and dark
+
+The app follows the system's appearance on every platform (`"appearance": "system"` in `nsh.json`), switching live when the system does. **Settings → Appearance** can pin it to Light or Dark instead; the choice is remembered.
+
+- **Colours:** both palettes are the built-in console's (`theme` in `nsh.json`), and every colour in the app comes from them.
+- **System parts:** NSH hands the appearance to the parts the platform draws: window title bars, the status bar, native headers, alerts, inputs and the keyboard.
+- **Launch screen (Android and iOS):** white in light mode and the console's dark grey in dark mode, so opening the app at night doesn't flash white. It uses `assets/splash.png`, sized so Android 12+'s round crop keeps the whole mark.
+
+`appearance.test.tsx` checks both palettes on Android, iOS, macOS, Windows, Linux and the web.
 
 ## Where tokens are kept
 
