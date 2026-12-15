@@ -2,14 +2,19 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/skpjr001/fluid-agent/internal/config"
 )
 
 func TestAdminRoles(t *testing.T) {
@@ -221,17 +226,93 @@ func TestMetricsEndpoint(t *testing.T) {
 
 func TestHealthEndpoints(t *testing.T) {
 	ta := newTestApp(t, nil)
-	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
-		resp, err := http.Get(ta.inbound.URL + p)
-		if err != nil || resp.StatusCode != 200 {
-			t.Fatalf("%s: %v %v", p, resp, err)
+	for name, base := range map[string]string{"proxy": ta.proxy.URL, "webhook": ta.inbound.URL, "admin": ta.admin.URL} {
+		for _, p := range []string{"/healthz", "/livez", "/readyz"} {
+			resp, err := http.Get(base + p)
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, p, err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s %s: %d %s", name, p, resp.StatusCode, body)
+			}
+			if p == "/readyz" && !strings.Contains(strings.ReplaceAll(string(body), " ", ""), `"ready":true`) {
+				t.Fatalf("%s readyz: %s", name, body)
+			}
+		}
+		if resp, _ := http.Post(base+"/livez", "text/plain", nil); resp.StatusCode == 200 && name != "webhook" {
+			t.Fatalf("%s: POST /livez answered 200", name)
 		}
 	}
-	if err := cmdHealthcheck([]string{"-url", ta.inbound.URL + "/livez"}); err != nil {
+	ta.draining.Store(true)
+	for _, base := range []string{ta.proxy.URL, ta.inbound.URL, ta.admin.URL} {
+		if resp, _ := http.Get(base + "/readyz"); resp.StatusCode != 503 {
+			t.Fatalf("%s readyz while draining: %d", base, resp.StatusCode)
+		}
+		if resp, _ := http.Get(base + "/livez"); resp.StatusCode != 200 {
+			t.Fatalf("%s livez while draining: %d", base, resp.StatusCode)
+		}
+	}
+	ta.draining.Store(false)
+
+	var out bytes.Buffer
+	if err := cmdHealthcheck([]string{"-url", ta.inbound.URL + "/livez"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmdHealthcheck([]string{"-url", ta.inbound.URL + "/nope"}); err == nil {
+	if err := cmdHealthcheck([]string{"-url", ta.inbound.URL + "/nope"}, &out); err == nil {
 		t.Fatal("healthcheck should fail on 404")
+	}
+
+	// from config.json: every listener, then one that is down
+	port := func(u string) string { return u[strings.LastIndex(u, ":")+1:] }
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	write := func(admin string) {
+		os.WriteFile(cfg, []byte(`{"proxy_addr":":`+port(ta.proxy.URL)+`","webhook_addr":"0.0.0.0:`+port(ta.inbound.URL)+
+			`","admin_addr":"127.0.0.1:`+admin+`"}`), 0o600)
+	}
+	write(port(ta.admin.URL))
+	out.Reset()
+	if err := cmdHealthcheck([]string{"-config", cfg}, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if n := strings.Count(out.String(), " ok "); n != 3 {
+		t.Fatalf("want 3 ok lines:\n%s", out.String())
+	}
+	if err := cmdHealthcheck([]string{"-config", cfg, "-ready", "-listener", "admin,proxy"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	closed := port(ln.Addr().String())
+	ln.Close()
+	write(closed)
+	out.Reset()
+	err := cmdHealthcheck([]string{"-config", cfg}, &out)
+	if err == nil || !strings.Contains(err.Error(), "admin") || strings.Contains(err.Error(), "proxy") {
+		t.Fatalf("want only admin unhealthy: %v\n%s", err, out.String())
+	}
+	if err := cmdHealthcheck([]string{"-config", cfg, "-listener", "webhook"}, &out); err != nil {
+		t.Fatalf("webhook alone: %v", err)
+	}
+	if err := cmdHealthcheck([]string{"-config", cfg, "-listener", "nope"}, &out); err == nil {
+		t.Fatal("unknown listener accepted")
+	}
+}
+
+func TestHealthTargets(t *testing.T) {
+	cfg := config.Default()
+	cfg.ProxyAddr, cfg.WebhookAddr, cfg.AdminAddr = "[::]:8080", "10.0.0.5:8081", "localhost:9000"
+	cfg.ProxyBasePath, cfg.AdminBasePath = "/p", "/console"
+	cfg.WebhookTLS = &config.TLSConfig{CertFile: "c", KeyFile: "k"}
+	got, err := healthTargets(cfg, "all", "/livez")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"http://127.0.0.1:8080/p/livez", "https://10.0.0.5:8081/livez", "http://localhost:9000/console/livez"}
+	for i, w := range want {
+		if got[i].url != w {
+			t.Errorf("%s: got %s want %s", got[i].name, got[i].url, w)
+		}
 	}
 }
 

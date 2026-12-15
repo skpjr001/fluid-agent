@@ -18,6 +18,39 @@ import (
 	"github.com/skpjr001/fluid-agent/internal/config"
 )
 
+// ---------- health ----------
+
+// serveHealth answers the health paths every listener shares (after its base
+// path is stripped): /healthz and /livez say the process serves, /readyz also
+// that the database answers and the agent is not draining. It reports
+// whether it answered.
+func (app *App) serveHealth(w http.ResponseWriter, r *http.Request, path string) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	switch path {
+	case "/healthz", "/livez":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write([]byte("ok"))
+	case "/readyz":
+		w.Header().Set("Cache-Control", "no-store")
+		app.readyz(w, r)
+	default:
+		return false
+	}
+	return true
+}
+
+// healthHandler serves only the health paths, for mounting on a mux.
+func (app *App) healthHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !app.serveHealth(w, r, r.URL.Path) {
+			http.NotFound(w, r)
+		}
+	})
+}
+
 // ---------- base paths ----------
 
 // stripBasePath serves a listener under a path prefix. Requests that carry

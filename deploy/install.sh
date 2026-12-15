@@ -30,7 +30,7 @@ ALLOW_PROXY="" ALLOW_UI=""                          # comma-separated allowlists
 NETWORKS=""            # extra Docker networks, comma separated; "none" = only the default one; "" = ask/keep
 UNINSTALL=0 PURGE=0 FORCE=0
 CONTAINER="fluid-agent"
-NONROOT_UID=65532      # distroless "nonroot"
+NONROOT_UID=65532      # the image's "nonroot" user
 
 # ------------------------------------------------------------------ output
 
@@ -485,14 +485,20 @@ if [ "$MODE" = release ]; then
   chmod 0755 "$BUILD/fluid-agent"
   rm -rf "${BUILD:?}/${tarball:?}" "$BUILD/checksums.txt" "$BUILD/fluid-agent_${FA_VERSION}_linux_${ARCH}"
   cat >"$BUILD/Dockerfile" <<'EOF'
-FROM gcr.io/distroless/static:nonroot
-COPY fluid-agent /fluid-agent
+FROM docker.io/library/alpine:3.25
+RUN apk add --no-cache ca-certificates curl tzdata \
+ && addgroup -S -g 65532 nonroot \
+ && adduser -S -D -H -u 65532 -G nonroot -h /app -s /bin/sh nonroot
+COPY fluid-agent /usr/local/bin/fluid-agent
+RUN ln -s /usr/local/bin/fluid-agent /fluid-agent
 COPY --chown=65532:65532 skel/app /app
 WORKDIR /app
-USER nonroot
+USER 65532:65532
 EXPOSE 8080 8081 9000
-HEALTHCHECK --interval=15s --timeout=5s --start-period=10s CMD ["/fluid-agent", "healthcheck", "-config", "/app/config.json"]
-ENTRYPOINT ["/fluid-agent", "-config", "/app/config.json"]
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=15s --timeout=10s --start-period=10s --retries=3 \
+  CMD ["fluid-agent", "healthcheck", "-config", "/app/config.json"]
+ENTRYPOINT ["fluid-agent", "-config", "/app/config.json"]
 EOF
   BUILD_CTX=./build
 else

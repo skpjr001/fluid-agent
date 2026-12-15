@@ -222,7 +222,7 @@ func (a *AccessConfig) list(listener string) *AccessList {
 // healthcheck, kubelet via localhost) through even when the allowlist
 // does not include loopback.
 func isHealthPath(r *http.Request) bool {
-	if r.Method != http.MethodGet || r.URL.IsAbs() {
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.IsAbs() {
 		return false
 	}
 	p := r.URL.Path

@@ -52,14 +52,17 @@ With no mounts the agent creates `/app/config.json` and `/app/dynamic/`. For the
 
 ### Debugging inside a container
 
-The image is distroless: it holds only the agent binary, CA certificates and time-zone data, with no shell or curl, so `docker exec fluid-agent sh` does not work. That is deliberate, because an intruder finds no tools there. To see what the agent sees, run curl in a throwaway container that shares its network:
+The image is Alpine with `sh` and `curl` (plus CA certificates and time-zone data); the agent runs as uid 65532. Open a shell, or probe each listener on the container's own loopback:
 
 ```bash
-docker run --rm --network container:fluid-agent curlimages/curl -s http://127.0.0.1:8081/livez
-docker run --rm --network container:fluid-agent curlimages/curl -s -x http://ci:<CLIENT_TOKEN>@127.0.0.1:8080 https://api.razorpay.com/
+docker exec -it fluid-agent sh
+docker exec fluid-agent curl -fsS http://127.0.0.1:8080/livez        # proxy
+docker exec fluid-agent curl -fsS http://127.0.0.1:8081/readyz       # webhook
+docker exec fluid-agent curl -fsS http://127.0.0.1:9000/healthz      # console/API
+docker exec fluid-agent curl -s -x http://ci:<CLIENT_TOKEN>@127.0.0.1:8080 https://api.razorpay.com/
 ```
 
-`127.0.0.1` is the agent's own loopback, and other containers resolve by name as they do for the agent. Nothing is left behind afterwards. For the agent's own view, use `docker exec fluid-agent /fluid-agent check -config /app/config.json` and `… logs`.
+For the agent's own view, use `docker exec fluid-agent fluid-agent check -config /app/config.json`, `… healthcheck` and `… logs`.
 
 ### First start: what is created
 
@@ -83,7 +86,7 @@ Existing files are never overwritten. Each item is logged as `info` with `kind: 
 | `fluid-agent init [-config …]` | create anything missing and validate, without serving (exit 1 on invalid files or items it could not create) |
 | `fluid-agent check [-config …]` | validate config.json and every dynamic file, print deployment notes; writes nothing |
 | `fluid-agent logs [flags]` | query the SQLite log store ([below](#logs-sqlite-and-querying)) |
-| `fluid-agent healthcheck [-config …]` | exit 0 if the local agent is live (container health checks) |
+| `fluid-agent healthcheck [-config …] [-listener all\|proxy,webhook,admin] [-ready]` | exit 0 if every listener answers `/livez` (or `/readyz`); prints one line per listener (container health checks) |
 | `fluid-agent version` | print the version |
 
 ## Where it can run
@@ -304,7 +307,14 @@ curl -H "$A" -N "$API/stream?topics=logs,events,deliveries"        # SSE
 curl -H "$A" http://127.0.0.1:9000/metrics                         # Prometheus
 ```
 
-Health: `/healthz`, `/livez` and `/readyz` on the webhook listener; `fluid-agent healthcheck` for container health checks.
+Health: every listener (proxy `:8080`, webhook `:8081`, console `:9000`) answers `GET`/`HEAD` on `/healthz` and `/livez` (`200 ok` while the process serves) and `/readyz` (`200 {"ready": true}` when the database answers, `503` while draining), under its base path if it has one. They need no token, and loopback callers pass the access allowlists. `fluid-agent healthcheck` probes all three with the addresses, base paths and TLS from `config.json`; the image's `HEALTHCHECK` runs it, so the container turns unhealthy when any listener stops answering:
+
+```text
+$ docker exec fluid-agent fluid-agent healthcheck -config /app/config.json
+proxy    ok   http://127.0.0.1:8080/livez
+webhook  ok   http://127.0.0.1:8081/livez
+admin    ok   http://127.0.0.1:9000/livez
+```
 
 ### Graceful shutdown
 

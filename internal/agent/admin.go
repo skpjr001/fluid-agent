@@ -102,6 +102,9 @@ func (a *Admin) Handler() http.Handler {
 	route("GET /api/stream", false, a.stream)
 
 	root := http.NewServeMux()
+	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
+		root.Handle("GET "+p, a.app.healthHandler()) // public, like the webhook listener's
+	}
 	root.Handle("/api/", api)
 	root.Handle("/metrics", api)
 	var ui fs.FS = uiFS

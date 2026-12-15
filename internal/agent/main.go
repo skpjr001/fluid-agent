@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -71,7 +72,7 @@ Usage:
   fluid-agent init    [-config config.json]   create missing directories and config files (serve does this too)
   fluid-agent check   [-config config.json]   validate config.json and every dynamic file
   fluid-agent logs    [flags]                 query the SQLite log store (fluid-agent logs -h)
-  fluid-agent healthcheck [-config ...]       exit 0 if the local agent is live (for Docker)
+  fluid-agent healthcheck [-config ...]       exit 0 if the proxy, webhook and admin listeners are live (for Docker)
   fluid-agent version                         print the version
 `
 
@@ -98,7 +99,7 @@ func Main(v string, h hooks.Hooks) {
 	case "logs":
 		err = cmdLogs(args, os.Stdout)
 	case "healthcheck":
-		err = cmdHealthcheck(args)
+		err = cmdHealthcheck(args, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	case "help":
@@ -445,31 +446,112 @@ func checkConfig(cfgPath string) []string {
 
 // ---------- healthcheck ----------
 
-func cmdHealthcheck(args []string) error {
-	fs := flag.NewFlagSet("healthcheck", flag.ExitOnError)
-	cfgPath := fs.String("config", "config.json", "static config file (to find the webhook port)")
-	url := fs.String("url", "", "URL to probe (default http://127.0.0.1:<webhook port>/livez)")
-	fs.Parse(args)
-	target := *url
-	if target == "" {
-		addr := config.Default().WebhookAddr
-		if cfg, err := config.Load(*cfgPath); err == nil {
-			addr = cfg.WebhookAddr
-		}
-		_, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return err
-		}
-		target = "http://127.0.0.1:" + port + "/livez"
+// healthTarget is one listener's health URL as seen from inside the host or
+// container.
+type healthTarget struct {
+	name string
+	url  string
+	tls  *config.TLSConfig
+}
+
+// healthTargets lists the probe URLs for the named listeners ("all" or a
+// comma list of proxy, webhook, admin). A listener bound to every interface
+// is probed on 127.0.0.1; one bound to an address is probed there.
+func healthTargets(cfg *config.StaticConfig, which, path string) ([]healthTarget, error) {
+	all := []struct {
+		name, addr, base string
+		tls              *config.TLSConfig
+	}{
+		{"proxy", cfg.ProxyAddr, cfg.ProxyBasePath, cfg.ProxyTLS},
+		{"webhook", cfg.WebhookAddr, cfg.WebhookBasePath, cfg.WebhookTLS},
+		{"admin", cfg.AdminAddr, cfg.AdminBasePath, cfg.AdminTLS},
 	}
-	c := &http.Client{Timeout: 3 * time.Second}
-	resp, err := c.Get(target)
+	want := map[string]bool{}
+	for _, n := range strings.Split(which, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			want[n] = true
+		}
+	}
+	var out []healthTarget
+	for _, l := range all {
+		if !want["all"] && !want[l.name] {
+			continue
+		}
+		delete(want, l.name)
+		host, port, err := net.SplitHostPort(l.addr)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", l.name, err)
+		}
+		if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+			host = "127.0.0.1"
+		}
+		scheme := "http"
+		if l.tls != nil {
+			scheme = "https"
+		}
+		out = append(out, healthTarget{l.name, scheme + "://" + net.JoinHostPort(host, port) + l.base + path, l.tls})
+	}
+	delete(want, "all")
+	for n := range want {
+		return nil, fmt.Errorf("unknown listener %q (want proxy, webhook, admin or all)", n)
+	}
+	return out, nil
+}
+
+// probe GETs one health URL. TLS listeners are checked for liveness, not
+// for their certificate: it names the public host, not 127.0.0.1.
+func probe(t healthTarget) error {
+	tc := &tls.Config{InsecureSkipVerify: true} //nolint:gosec // local liveness probe
+	if t.tls != nil && t.tls.ACME != nil && len(t.tls.ACME.Domains) > 0 {
+		tc.ServerName = t.tls.ACME.Domains[0] // autocert answers only its domains
+	}
+	c := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: tc, Proxy: nil}}
+	resp, err := c.Get(t.url)
 	if err != nil {
 		return err
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", target, resp.Status)
+		return fmt.Errorf("%s answered %s", t.url, resp.Status)
+	}
+	return nil
+}
+
+func cmdHealthcheck(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("healthcheck", flag.ExitOnError)
+	cfgPath := fs.String("config", "config.json", "static config file (listener addresses, base paths, TLS)")
+	listeners := fs.String("listener", "all", "listeners to probe: all, or a comma list of proxy, webhook, admin")
+	ready := fs.Bool("ready", false, "probe /readyz (database answers, not draining) instead of /livez")
+	url := fs.String("url", "", "probe only this URL")
+	fs.Parse(args)
+
+	var targets []healthTarget
+	if *url != "" {
+		targets = []healthTarget{{name: "url", url: *url}}
+	} else {
+		cfg, err := config.Load(*cfgPath) // a missing file means the defaults
+		if err != nil {
+			return err
+		}
+		path := "/livez"
+		if *ready {
+			path = "/readyz"
+		}
+		if targets, err = healthTargets(cfg, *listeners, path); err != nil {
+			return err
+		}
+	}
+	var failed []string
+	for _, t := range targets {
+		if err := probe(t); err != nil {
+			fmt.Fprintf(out, "%-8s FAIL %s: %v\n", t.name, t.url, err)
+			failed = append(failed, t.name)
+			continue
+		}
+		fmt.Fprintf(out, "%-8s ok   %s\n", t.name, t.url)
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("unhealthy: %s", strings.Join(failed, ", "))
 	}
 	return nil
 }

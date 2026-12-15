@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	_ "time/tzdata" // CSV times in the viewer's zone, even in a distroless image
+	_ "time/tzdata" // CSV times in the viewer's zone, even in an image without zoneinfo
 )
 
 // CSV export: GET /api/events|deliveries|logs?format=csv takes the same search,

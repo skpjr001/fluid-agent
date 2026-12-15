@@ -83,7 +83,7 @@ sudo bash install.sh --yes --networks proxy-net,apps                            
    * which **additional Docker networks** to attach the container to (default: none), e.g. your reverse proxy's or your applications' network. Containers on them reach the agent by name (`http://fluid-agent:8081`, `:8080`, `:9000`) without publishing ports. The networks must exist (interactively, the installer offers to create a missing one); they are declared `external`, so `--uninstall` never removes them. The project's own network is always kept, so published ports keep working. A reverse proxy reaching the agent this way connects from that network's address: list it in `trusted_proxies` so the real client address is checked.
 4. **Runs** it with Docker Compose in `/opt/fluid-agent` (`config.json`, `docker-compose.yml`, a copy of the installer), waits until healthy, and prints the URLs, how to read the generated editor token, and how to manage it.
 
-To look around from inside the container, see [Debugging inside a container](../README.md#debugging-inside-a-container): the image has no shell or curl.
+To look around from inside the container, see [Debugging inside a container](../README.md#debugging-inside-a-container): the image has `sh` and `curl`.
 
 Re-running upgrades to the latest release and keeps config, data and earlier answers (pass new `--expose-*` / `--allow-*` / `--networks` values to change them; `--networks none` detaches the extra networks). `--uninstall` removes the container and keeps the data; `--uninstall --purge` deletes everything after confirmation. `--help` lists every option; every question also has a flag, so `--yes` installs unattended.
 

@@ -28,9 +28,9 @@ func NewInbound(app *App) *Inbound { return &Inbound{app: app, limiter: NewRateL
 
 func (in *Inbound) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("GET /readyz", in.app.readyz)
+	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
+		mux.Handle("GET "+p, in.app.healthHandler())
+	}
 	mux.HandleFunc("/hooks/", in.serveWebhook)
 	mux.HandleFunc("/", in.serveIngest)
 	return mux

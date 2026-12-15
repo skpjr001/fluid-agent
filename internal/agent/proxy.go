@@ -148,8 +148,7 @@ func (fp *ForwardProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case path == "/forward" || path == "/api/v1/forward":
 			fp.app.forward.ServeHTTP(w, r)
-		case path == "/healthz":
-			w.Write([]byte("ok"))
+		case fp.app.serveHealth(w, r, path):
 		case isRelayPath(path):
 			fp.app.forward.ServeRelay(w, r, raw)
 		case isRelayPath(r.URL.Path): // a base path named like the route, e.g. "/relay"
