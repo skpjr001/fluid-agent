@@ -111,10 +111,16 @@ func bootstrap(cfgPath string, cfg *config.StaticConfig, cfgExisted, envAdminTok
 	if !envAdminToken {
 		admin.Tokens = append(admin.Tokens, AdminToken{Name: "admin", Token: randomToken(), Role: RoleEditor})
 	}
+	// a read-only token for dashboards, on-call and the Fluid Agent app
+	admin.Tokens = append(admin.Tokens, AdminToken{Name: "viewer", Token: randomToken(), Role: RoleViewer})
 	before := len(out)
 	writeNew(adminPath, "admin config", admin, 0o600)
-	if len(out) > before && out[len(out)-1].Level == "info" && !envAdminToken {
-		out[len(out)-1].Message += `; it holds a generated editor token named "admin": read it from that file to sign in to the console`
+	if len(out) > before && out[len(out)-1].Level == "info" {
+		if envAdminToken {
+			out[len(out)-1].Message += `; it holds a generated viewer token named "viewer" (read-only; the editor token is PROXY_ADMIN_TOKEN): read it from that file`
+		} else {
+			out[len(out)-1].Message += `; it holds a generated editor token named "admin" and a viewer token named "viewer" (read-only): read them from that file to sign in to the console`
+		}
 	}
 	return out
 }

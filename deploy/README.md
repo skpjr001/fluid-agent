@@ -18,7 +18,7 @@ fluid-agent runs as a plain binary (systemd), in a container, with or without a 
 
 ## First start creates what is missing
 
-Every layout below starts from an empty directory: the agent creates `config.json` (all defaults), `dynamic/` (`webhooks/`, `ingest/`, `profiles/`, deny-by-default `proxy.json`, `access.json` restricting the proxy and console to loopback and private networks, `admin.json` with a generated editor token unless `PROXY_ADMIN_TOKEN` is set), the database directory and ACME caches, and logs each with `topic: "bootstrap"`. Existing files are never touched. `fluid-agent init` does it without serving (the systemd unit runs it as `ExecStartPre`).
+Every layout below starts from an empty directory: the agent creates `config.json` (all defaults), `dynamic/` (`webhooks/`, `ingest/`, `profiles/`, deny-by-default `proxy.json`, `access.json` restricting the proxy and console to loopback and private networks, `admin.json` with a generated editor token `admin`, unless `PROXY_ADMIN_TOKEN` is set, and a read-only viewer token `viewer`), the database directory and ACME caches, and logs each with `topic: "bootstrap"`. Existing files are never touched. `fluid-agent init` does it without serving (the systemd unit runs it as `ExecStartPre`).
 
 | Where | What you do | What is created |
 |---|---|---|
@@ -82,7 +82,7 @@ sudo bash install.sh --yes --networks proxy-net,apps                            
    * whether to publish the **proxy** (8080), the **webhook listener** (8081) and the **console** (9000) on the host, one by one, **default: not exposed**; for each one exposed, the bind address (`127.0.0.1` or `0.0.0.0`) and host port;
    * which client IPs may use the proxy and the console (`access.json`; webhook senders are set per route with `allowed_ips`);
    * which **additional Docker networks** to attach the container to (default: none), e.g. your reverse proxy's or your applications' network. Containers on them reach the agent by name (`http://fluid-agent:8081`, `:8080`, `:9000`) without publishing ports. The networks must exist (interactively, the installer offers to create a missing one); they are declared `external`, so `--uninstall` never removes them. The project's own network is always kept, so published ports keep working. A reverse proxy reaching the agent this way connects from that network's address: list it in `trusted_proxies` so the real client address is checked.
-4. **Runs** it with Docker Compose in `/opt/fluid-agent` (`config.json`, `docker-compose.yml`, a copy of the installer), waits until healthy, and prints the URLs, how to read the generated editor token, and how to manage it.
+4. **Runs** it with Docker Compose in `/opt/fluid-agent` (`config.json`, `docker-compose.yml`, a copy of the installer), waits until healthy, and prints the URLs, how to read the generated editor and viewer tokens, and how to manage it.
 
 To look around from inside the container, see [Debugging inside a container](../README.md#debugging-inside-a-container): the image has `sh` and `curl`.
 

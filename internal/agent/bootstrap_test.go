@@ -57,7 +57,7 @@ func TestBootstrapFreshInstall(t *testing.T) {
 		t.Errorf("config.json mode %v", fi.Mode().Perm())
 	}
 
-	// dynamic files: valid, deny-by-default proxy, one generated editor token.
+	// dynamic files: valid, deny-by-default proxy, a generated editor and viewer token.
 	snap := loadDir(cfg.DynamicDir, nil)
 	if len(snap.errors) != 0 {
 		t.Fatalf("written dynamic files invalid: %v", snap.errors)
@@ -65,17 +65,19 @@ func TestBootstrapFreshInstall(t *testing.T) {
 	if len(snap.proxy.Clients) != 0 || len(snap.proxy.AllowedHosts) != 0 || !reflect.DeepEqual(snap.proxy.AllowedPorts, []int{443}) {
 		t.Errorf("proxy.json not deny-by-default: %+v", snap.proxy)
 	}
-	if len(snap.admin.Tokens) != 1 || snap.admin.Tokens[0].Role != RoleEditor || len(snap.admin.Tokens[0].Token) != 64 {
-		t.Fatalf("admin.json tokens: %+v", snap.admin.Tokens)
+	tk := snap.admin.Tokens
+	if len(tk) != 2 || tk[0].Name != "admin" || tk[0].Role != RoleEditor || len(tk[0].Token) != 64 ||
+		tk[1].Name != "viewer" || tk[1].Role != RoleViewer || len(tk[1].Token) != 64 || tk[0].Token == tk[1].Token {
+		t.Fatalf("admin.json tokens: %+v", tk)
 	}
 	if fi, _ := os.Stat(filepath.Join(cfg.DynamicDir, "admin.json")); fi.Mode().Perm() != 0o600 {
 		t.Errorf("admin.json mode %v, want 0600", fi.Mode().Perm())
 	}
 	msgs := messages(items)
-	if strings.Contains(msgs, snap.admin.Tokens[0].Token) {
-		t.Error("the generated token must never be logged")
+	if strings.Contains(msgs, tk[0].Token) || strings.Contains(msgs, tk[1].Token) {
+		t.Error("the generated tokens must never be logged")
 	}
-	if !strings.Contains(msgs, `generated editor token named "admin"`) {
+	if !strings.Contains(msgs, `generated editor token named "admin" and a viewer token named "viewer"`) {
 		t.Errorf("token location not reported:\n%s", msgs)
 	}
 
@@ -110,11 +112,11 @@ func TestBootstrapEnvTokenSkipsGeneratedToken(t *testing.T) {
 	cfgPath, cfg := freshLayout(t)
 	items := bootstrap(cfgPath, cfg, false, true)
 	snap := loadDir(cfg.DynamicDir, nil)
-	if len(snap.errors) != 0 || len(snap.admin.Tokens) != 0 {
-		t.Fatalf("with PROXY_ADMIN_TOKEN admin.json should have no tokens: %+v %v", snap.admin, snap.errors)
+	if len(snap.errors) != 0 || len(snap.admin.Tokens) != 1 || snap.admin.Tokens[0].Role != RoleViewer {
+		t.Fatalf("with PROXY_ADMIN_TOKEN admin.json should hold only the viewer token: %+v %v", snap.admin, snap.errors)
 	}
-	if strings.Contains(messages(items), "generated editor token") {
-		t.Error("no token was generated, the message must not say so")
+	if msgs := messages(items); strings.Contains(msgs, "generated editor token") || !strings.Contains(msgs, `viewer token named "viewer"`) {
+		t.Errorf("message must name only the viewer token:\n%s", msgs)
 	}
 }
 

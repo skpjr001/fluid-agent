@@ -696,7 +696,7 @@ fi
 [ "$EXPOSE_WEBHOOK" != no ] && echo "  Webhooks:  $(url "$EXPOSE_WEBHOOK" http)/hooks/<id>" || echo "  Webhooks:  not exposed"
 [ "$EXPOSE_PROXY" != no ] && echo "  Proxy:     HTTPS_PROXY=http://<client>:<token>@$(url "$EXPOSE_PROXY" http | sed 's|^http://||')   and POST $(url "$EXPOSE_PROXY" http)/forward" || echo "  Proxy:     not exposed"
 echo
-echo "  Editor token (generated on first start; keep it secret):"
+echo "  Tokens (editor \"admin\" and read-only \"viewer\", generated on first start; keep them secret):"
 echo "    sudo docker cp $CONTAINER:/app/dynamic/admin.json - | tar -xO"
 echo
 [ "$NETWORKS" != none ] && echo "  Networks:  also on ${NETWORKS//,/, }: other containers there use http://$CONTAINER:8081 (webhooks), :8080 (proxy), :9000 (console)"

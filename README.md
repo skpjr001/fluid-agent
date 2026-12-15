@@ -26,7 +26,7 @@ It asks whether to expose the proxy, the webhook listener and the console on the
 
 ```bash
 fluid-agent                              # creates ./config.json, ./dynamic/ and ./data/, then serves
-cat dynamic/admin.json                   # the generated editor token for the console
+cat dynamic/admin.json                   # the generated editor and viewer tokens for the console
 ```
 
 **With systemd** (unit in [`deploy/systemd`](deploy/systemd/fluid-agent.service))
@@ -93,7 +93,7 @@ Existing files are never overwritten. Each item is logged as `info` with `kind: 
 | `dynamic/` + `webhooks/`, `ingest/`, `profiles/` | empty collections |
 | `dynamic/proxy.json` | no clients, no allowed hosts, port 443: every proxy request is refused until you add some |
 | `dynamic/access.json` | proxy and console IP allowlists, set to the **restricted default**: loopback and private networks only (local use works; the internet is refused until you add addresses) |
-| `dynamic/admin.json` (mode 0600) | one editor token named `admin`, random 64 hex chars; the value is never logged. With `PROXY_ADMIN_TOKEN` set it is created with no tokens |
+| `dynamic/admin.json` (mode 0600) | an editor token named `admin` and a read-only viewer token named `viewer`, each random 64 hex chars; the values are never logged. With `PROXY_ADMIN_TOKEN` set (the editor) only the viewer token is created |
 | `data/` (`database.path`) | the SQLite database |
 | `data/acme/` or `acme.cache_dir` (mode 0700) | certificate cache, only when ACME is configured |
 
