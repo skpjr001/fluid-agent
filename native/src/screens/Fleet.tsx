@@ -3,8 +3,10 @@
 import { Text, View } from "nsh";
 import type { Agent } from "../api";
 import { T } from "../constants";
-import { agents, checkAll, editing, go, healthOf } from "../store";
-import { Actions, Badge, Btn, Dot, Empty, fmtAgo, fmtUptime, PageHeader, plural, Stat } from "../ui";
+import { agents, checkAll, editing, failingChecks, go, healthOf } from "../store";
+import { Actions, Badge, Btn, Empty, fmtAgo, fmtUptime, PageHeader, plural, Stat } from "../ui";
+import { byCondition, condition, FleetHero, StatusIcon } from "../visual";
+import { checksSummary } from "./HealthChecks";
 import { agentActions } from "../actions";
 
 export function Fleet() {
@@ -40,6 +42,7 @@ export function Fleet() {
           </Empty>
         }
       >
+        <FleetHero />
         <View class="flex-row flex-wrap gap-3">
           <Stat label={T.fleet.reachable} value={`${totals().up} / ${agents().length}`} tone={totals().down ? "warn" : "ok"} />
           <Stat label={T.fleet.unreachable} value={totals().down} tone={totals().down ? "bad" : "muted"} />
@@ -47,8 +50,9 @@ export function Fleet() {
           <Stat label={T.fleet.waitingDeliveries} value={totals().pending} tone={totals().pending ? "warn" : "muted"} />
           <Stat label={T.fleet.configErrors} value={totals().errors} tone={totals().errors ? "bad" : "muted"} />
         </View>
-        <View class="flex-row flex-wrap gap-3">
-          {agents().map((a) => (
+        <Text class="pt-1 text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{T.nav.agentsHeading}</Text>
+        <View class="flex-row flex-wrap gap-4">
+          {byCondition(agents()).map((a) => (
             <AgentCard agent={a} />
           ))}
         </View>
@@ -67,20 +71,22 @@ function AgentCard(props: { agent: Agent }) {
       role="button"
       testID={`agent-card-${a.name}`}
       onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
-      class="w-[320px] gap-3 rounded-lg border border-border bg-card p-4 hover:border-ring"
+      class="w-[340px] gap-3.5 rounded-2xl border border-border bg-card p-5 hover:border-ring"
     >
-      <View class="flex-row items-center gap-2">
-        <Dot state={h().state} />
-        <Text class="flex-1 text-base font-semibold text-card-foreground" style={{ numberOfLines: 1 }}>
-          {a.name}
-        </Text>
+      <View class="flex-row items-center gap-3">
+        <StatusIcon condition={condition(a)} size={38} />
+        <View class="flex-1 gap-0.5">
+          <Text class="text-base font-semibold text-card-foreground" style={{ numberOfLines: 1 }}>
+            {a.name}
+          </Text>
+          <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {a.url}
+          </Text>
+        </View>
         <If when={h().role}>
           <Badge text={h().role ?? ""} tone={h().role === "editor" ? "info" : "muted"} />
         </If>
       </View>
-      <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
-        {a.url}
-      </Text>
       <If
         when={h().state !== "down"}
         else={
@@ -90,7 +96,7 @@ function AgentCard(props: { agent: Agent }) {
         }
       >
         <If when={s()} else={<Text class="text-sm text-muted-foreground">{T.health.checking}</Text>}>
-          <View class="gap-1.5">
+          <View class="gap-1.5 rounded-xl bg-secondary/60 px-3 py-2.5">
             <Row k={T.fleet.version} v={s()?.version ?? ""} />
             <Row k={T.fleet.uptime} v={fmtUptime(s()?.uptime_sec)} />
             <Row k={T.fleet.routes} v={T.fleet.routesValue(s()?.config.webhooks ?? 0, s()?.config.ingest_rules ?? 0, s()?.config.profiles ?? 0)} />
@@ -103,6 +109,9 @@ function AgentCard(props: { agent: Agent }) {
             <If when={(s()?.deliveries.pending ?? 0) + (s()?.deliveries.failed ?? 0) > 0}>
               <Badge text={T.fleet.waiting((s()?.deliveries.pending ?? 0) + (s()?.deliveries.failed ?? 0))} tone="warn" />
             </If>
+            <If when={failingChecks(h()).length > 0}>
+              <Badge text={T.checks.badge(failingChecks(h()).length)} tone="bad" />
+            </If>
             <If when={Object.keys(s()?.config.errors ?? {}).length > 0}>
               <Badge text={T.fleet.configErrorsBadge(Object.keys(s()?.config.errors ?? {}).length)} tone="bad" />
             </If>
@@ -112,7 +121,14 @@ function AgentCard(props: { agent: Agent }) {
           </View>
         </If>
       </If>
-      <Text class="text-xs text-muted-foreground">{T.fleet.checked(fmtAgo(h().checkedAt))}</Text>
+      <View class="flex-row items-center gap-2 border-t border-border pt-2.5">
+        <Text class="flex-1 text-xs text-muted-foreground">{T.fleet.checked(fmtAgo(h().checkedAt))}</Text>
+        <If when={h().checks}>
+          <Text testID={`agent-checks-${a.name}`} class={`text-xs ${failingChecks(h()).length ? "text-danger-foreground" : "text-muted-foreground"}`}>
+            {h().checks ? checksSummary(h().checks!) : ""}
+          </Text>
+        </If>
+      </View>
     </View>
     </Actions>
   );

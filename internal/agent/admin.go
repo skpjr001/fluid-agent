@@ -72,6 +72,7 @@ func (a *Admin) Handler() http.Handler {
 	}
 	route("GET /api/whoami", false, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, principalOf(r)) })
 	route("GET /api/status", false, a.status)
+	route("GET /api/health", false, a.health)
 	route("POST /api/reload", true, a.reload)
 	route("GET /metrics", false, a.metrics)
 	api.HandleFunc("GET /api/schema/{name}", a.schema) // public: the schemas are published anyway

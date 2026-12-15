@@ -35,7 +35,7 @@ export const LOG_PAGE = 100;
 export const DEFAULT_PROXY_PORT = "8080";
 
 /** Keys in the app's storage. */
-export const STORAGE = { agents: "agents", appearance: "appearance" } as const;
+export const STORAGE = { agents: "agents", appearance: "appearance", sidebar: "sidebar" } as const;
 
 /** The status dot's colours (the admin console's green and yellow). */
 export const DOT_CLASS = {
@@ -139,6 +139,12 @@ export const T = {
   groups: { Traffic: "Traffic", Configuration: "Configuration", Agent: "Agent" },
 
   nav: {
+    collapse: "Collapse sidebar",
+    expand: "Expand sidebar",
+    showSections: (name: string) => `Show ${name}'s sections`,
+    hideSections: (name: string) => `Hide ${name}'s sections`,
+    toggleGroup: (group: string) => `Show or hide ${group}`,
+    problems: (n: number) => (n === 1 ? "1 needs attention" : `${n} need attention`),
     allAgents: "All agents",
     settings: "Settings",
     agentsHeading: "AGENTS",
@@ -386,6 +392,23 @@ export const T = {
     what: { route: "Route ID", ips: "Allowed IPs" },
   },
 
+  checks: {
+    title: "Health checks",
+    names: { proxy: "Proxy", webhook: "Webhooks & ingest", admin: "Console & API", database: "Database" } as Record<string, string>,
+    live: "live",
+    ready: "ready",
+    notReady: "not ready",
+    down: "down",
+    ok: "ok",
+    ms: (n: number) => `${n} ms`,
+    allPass: (n: number) => `All ${n} checks pass`,
+    failing: (bad: number, all: number) => `${bad} of ${all} failing`,
+    draining: "Shutting down: not ready for new requests",
+    how: "Checked by the agent itself, as a container health check would: GET /livez and /readyz on each listener, and a database ping.",
+    unsupported: "This agent doesn't report health checks. Update it to v0.6.5 or later.",
+    badge: (n: number) => (n === 1 ? "1 check failing" : `${n} checks failing`),
+    sqlite: "SQLite",
+  },
   status: {
     title: "Status",
     reload: "Reload config",
@@ -491,6 +514,8 @@ export const T = {
     deadHint: "out of retries: retry them from Deliveries",
     configOn: (n: number, name: string) => `${plural(n, "config error")} on ${name}`,
     configHint: "a file did not load",
+    checksOn: (n: number, name: string) => `${n === 1 ? "1 health check" : `${n} health checks`} failing on ${name}`,
+    checksHint: (names: string) => `not answering: ${names}`,
     settings: "Settings",
     appearance: "Appearance",
     system: "System",

@@ -2,7 +2,7 @@
 // and each agent's health, polled in the background.
 import { setColorScheme, signal, Storage, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
-import { type Agent, api, errText, type Role, type Status } from "./api";
+import { type Agent, api, ApiError, errText, type HealthReport, type Role, type Status } from "./api";
 import { COMPACT_WIDTH, POLL_MS, STORAGE, T } from "./constants";
 
 export { POLL_MS };
@@ -47,6 +47,17 @@ export interface Health {
   principal?: string;
   error?: string;
   checkedAt?: number;
+  /** The agent's own health checks; null: the agent is too old to report them. */
+  checks?: HealthReport | null;
+}
+
+/** The failing checks' names (listeners, "database"), empty when all pass or unknown. */
+export function failingChecks(h: Health): string[] {
+  const c = h.checks;
+  if (!c) return [];
+  const out = c.listeners.filter((l) => !l.live || !l.ready).map((l) => l.name);
+  if (!c.database.ok) out.push("database");
+  return out;
 }
 
 export const agents = signal<Agent[]>([]);
@@ -77,6 +88,36 @@ export function setAppearance(v: Appearance) {
   setColorScheme(v);
   void Storage.setItem(STORAGE.appearance, v);
 }
+
+/** The desktop sidebar: a full list or an icon rail, which agents show their
+ * sections, and which section groups are folded. Kept in storage. */
+export interface SidebarState {
+  collapsed: boolean;
+  open: string[]; // agent ids whose sections are shown
+  closedGroups: string[]; // section groups folded away (monitor, configure, system)
+}
+export const sidebar = signal<SidebarState>({ collapsed: false, open: [], closedGroups: [] });
+export async function loadSidebar() {
+  try {
+    const v = JSON.parse((await Storage.getItem(STORAGE.sidebar)) ?? "null");
+    if (v && typeof v === "object")
+      sidebar.set({ collapsed: !!v.collapsed, open: Array.isArray(v.open) ? v.open : [], closedGroups: Array.isArray(v.closedGroups) ? v.closedGroups : [] });
+  } catch {
+    // unreadable: keep the defaults
+  }
+}
+export function setSidebar(patch: Partial<SidebarState>) {
+  sidebar.set({ ...sidebar(), ...patch });
+  void Storage.setItem(STORAGE.sidebar, JSON.stringify(sidebar()));
+}
+const toggled = (list: string[], v: string, on?: boolean) => {
+  const has = list.includes(v);
+  const want = on ?? !has;
+  return want === has ? list : want ? [...list, v] : list.filter((x) => x !== v);
+};
+/** Shows or hides an agent's sections in the sidebar (`on` forces a state). */
+export const toggleAgentOpen = (id: string, on?: boolean) => setSidebar({ open: toggled(sidebar().open, id, on) });
+export const toggleGroup = (g: string) => setSidebar({ closedGroups: toggled(sidebar().closedGroups, g) });
 
 /** Goes to `v`: the desktop's content pane, or the mobile layout's pages
  * (an agent opens its page of sections; a section is pushed over it). */
@@ -140,8 +181,14 @@ export async function check(a: Agent): Promise<void> {
   const prev = healthOf(a.id);
   setHealth(a.id, { ...prev, state: prev.state === "up" ? "up" : "checking" });
   try {
-    const [who, status] = await Promise.all([api.whoami(a), api.status(a)]);
-    setHealth(a.id, { state: "up", status, role: who.role, principal: who.name, checkedAt: Date.now() });
+    // health checks are optional: an older agent answers 404 (null), a
+    // failed probe keeps the previous result rather than failing the agent
+    const [who, status, checks] = await Promise.all([
+      api.whoami(a),
+      api.status(a),
+      api.health(a).catch((e) => (e instanceof ApiError && e.status === 404 ? null : prev.checks)),
+    ]);
+    setHealth(a.id, { state: "up", status, role: who.role, principal: who.name, checkedAt: Date.now(), checks });
   } catch (e) {
     setHealth(a.id, { ...prev, state: "down", error: errText(e), checkedAt: Date.now() });
   }

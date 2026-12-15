@@ -1659,8 +1659,28 @@ async function pageAccess() {
 
 // ---------------------------------------------------------------- system
 
+// The agent's own health checks: each listener's /livez and /readyz over
+// loopback, and the database. An older agent without /api/health shows a note.
+function healthPanel(hl) {
+  const ok = (b) => b ? lozenge("ok", "success") : lozenge("fail", "danger");
+  if (!hl) return h("div", { class: "panel" }, h("h2", {}, "Health checks"), h("div", { class: "muted" }, "This agent does not report health checks (needs v0.6.5 or later)."));
+  const names = { proxy: "Proxy", webhook: "Webhooks & ingest", admin: "Console & API" };
+  return h("div", { class: "panel", id: "health" },
+    h("h2", {}, "Health checks ", hl.healthy ? lozenge("healthy", "success") : lozenge(hl.draining ? "draining" : "unhealthy", "danger")),
+    h("p", { class: "help" }, "Each listener checked from inside the agent, as a container health check would (GET /livez and /readyz), at " + new Date(hl.checked_at).toLocaleTimeString() + "."),
+    h("div", { class: "table-wrap" }, h("table", { class: "issues" },
+      h("thead", {}, h("tr", {}, ["Check", "Address", "Live", "Ready", "Time", ""].map((c) => h("th", {}, c)))),
+      h("tbody", {},
+        hl.listeners.map((l) => h("tr", {},
+          h("td", {}, names[l.name] || l.name), h("td", { class: "mono" }, l.url + (l.tls ? " (TLS)" : "")),
+          h("td", {}, ok(l.live)), h("td", {}, l.live ? ok(l.ready) : "—"), h("td", { class: "mono" }, l.ms + " ms"),
+          h("td", { class: "muted" }, l.error || ""))),
+        h("tr", {}, h("td", {}, "Database"), h("td", { class: "mono" }, "SQLite"), h("td", {}, ok(hl.database.ok)), h("td", {}, "—"),
+          h("td", { class: "mono" }, hl.database.ms + " ms"), h("td", { class: "muted" }, hl.database.error || ""))))));
+}
+
 async function pageSystem() {
-  const st = await api("GET", "/api/status");
+  const [st, hl] = await Promise.all([api("GET", "/api/status"), api("GET", "/api/health").catch(() => null)]);
   const errs = Object.entries(st.config.errors || {});
   const up = st.uptime_sec;
   const el = page("Status", { desc: "Runtime state of this agent." },
@@ -1673,6 +1693,7 @@ async function pageSystem() {
       h("div", { class: "card" }, h("div", { class: "label" }, "Database"), h("div", { class: "value" }, bytes(st.database.size_bytes)),
         h("div", { class: "sub" }, "retention " + st.database.retention_days + " days")),
       h("div", { class: "card" }, h("div", { class: "label" }, "Dropped log rows"), h("div", { class: "value" }, String(st.logs_dropped)))),
+    healthPanel(hl),
     h("div", { class: "grid-2" },
       h("div", { class: "panel" }, h("h2", {}, "Configuration"), props([
         ["Webhooks", String(st.config.webhooks)], ["Ingest rules", String(st.config.ingest_rules)], ["Profiles", String(st.config.profiles)],

@@ -355,6 +355,14 @@ webhook  ok   http://127.0.0.1:8081/livez
 admin    ok   http://127.0.0.1:9000/livez
 ```
 
+`GET /api/health` (viewer or editor token) runs the same checks from inside the agent and reports each one, so a console or app that reaches only the admin URL still sees the proxy and webhook listeners. The console's Status page and the Fluid Agent app (desktop, Linux, phones) show it, and the app counts a failing check as a problem.
+
+```json
+{ "healthy": true, "draining": false, "checked_at": "2026-12-15T10:00:00Z",
+  "database": { "ok": true, "ms": 1 },
+  "listeners": [ { "name": "proxy", "addr": ":8080", "url": "http://127.0.0.1:8080", "tls": false, "live": true, "ready": true, "ms": 2 }, … ] }
+```
+
 ### Graceful shutdown
 
 On `SIGTERM` or `SIGINT` (`docker stop`, `systemctl stop`, Ctrl-C) the agent:

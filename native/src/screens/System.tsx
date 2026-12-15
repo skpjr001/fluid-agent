@@ -5,6 +5,7 @@ import { type Agent, api, type Status } from "../api";
 import { attempt } from "../load";
 import { T } from "../constants";
 import { canEdit, check, healthOf } from "../store";
+import { HealthChecks } from "./HealthChecks";
 import { Actions, Btn, Card, copy, copyAction, ErrorBox, flash, fmtBytes, fmtTime, fmtUptime, KV, NoteRow, PageHeader, ShareButton } from "../ui";
 
 export function System(props: { agent: Agent }) {
@@ -43,6 +44,7 @@ export function System(props: { agent: Agent }) {
         <ErrorBox text={healthOf(a.id).error ?? T.health.unreachable} />
       </If>
       <If when={s()}>
+        <HealthChecks agentId={a.id} />
         <Card title={T.status.configErrors}>
           <If when={errors().length > 0} else={<Text class="text-sm text-muted-foreground">{T.status.noErrors}</Text>}>
             {errors().map(([file, err]) => (

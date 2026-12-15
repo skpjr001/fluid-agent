@@ -192,9 +192,31 @@ const qs = (params: Record<string, string | number | undefined>) => {
   return s ? "?" + s : "";
 };
 
+/** One listener probed by the agent itself over loopback (GET /api/health). */
+export interface ListenerHealth {
+  name: string; // proxy | webhook | admin
+  addr: string;
+  url: string;
+  tls: boolean;
+  live: boolean;
+  ready: boolean;
+  ms: number;
+  error?: string;
+}
+
+/** The agent's own health checks: every listener and the database (v0.6.5+). */
+export interface HealthReport {
+  healthy: boolean;
+  draining: boolean;
+  database: { ok: boolean; ms: number; error?: string };
+  listeners: ListenerHealth[];
+  checked_at: string;
+}
+
 export const api = {
   whoami: (a: Agent) => call<WhoAmI>(a, "GET", "/api/whoami"),
   status: (a: Agent) => call<Status>(a, "GET", "/api/status"),
+  health: (a: Agent) => call<HealthReport>(a, "GET", "/api/health"),
   reload: (a: Agent) => call<{ reloaded: boolean; errors: Record<string, string> }>(a, "POST", "/api/reload"),
 
   logs: (a: Agent, f: { kind?: string; level?: string; q?: string; since?: string; offset?: number; limit?: number }) =>

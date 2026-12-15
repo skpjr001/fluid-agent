@@ -8,24 +8,10 @@ import logo from "../assets/logo.svg";
 import tabActivity from "../assets/tab-activity.svg";
 import tabAgents from "../assets/tab-agents.svg";
 import tabSettings from "../assets/tab-settings.svg";
-import alertIcon from "../assets/icons/alert.svg";
-import icCheck from "../assets/icons/check.svg";
 import chevron from "../assets/icons/chevron.svg";
-import clock from "../assets/icons/clock.svg";
-import cross from "../assets/icons/cross.svg";
-import icAccess from "../assets/icons/access.svg";
-import icDeliveries from "../assets/icons/deliveries.svg";
-import icEvents from "../assets/icons/events.svg";
-import icIngest from "../assets/icons/ingest.svg";
 import icLink from "../assets/icons/link.svg";
-import icLogs from "../assets/icons/logs.svg";
 import icOpen from "../assets/icons/open.svg";
-import icOverview from "../assets/icons/overview.svg";
-import icProfiles from "../assets/icons/profiles.svg";
-import icProxy from "../assets/icons/proxy.svg";
 import icShare from "../assets/icons/share.svg";
-import icSystem from "../assets/icons/system.svg";
-import icWebhooks from "../assets/icons/webhooks.svg";
 import plus from "../assets/icons/plus.svg";
 import { type Agent, api, type LogRow } from "./api";
 import { ACTIVITY_MAX, ACTIVITY_PER_AGENT, ACTIVITY_SINCE, T } from "./constants";
@@ -37,7 +23,9 @@ import { Proxy } from "./screens/Proxy";
 import { Resources } from "./screens/Resources";
 import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
-import { agentById, agents, appearance, check, checkAll, editing, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
+import { checkLines } from "./screens/HealthChecks";
+import { byCondition, type Condition, condition, FleetHero, hostOf, Icon, LOOK, StatusIcon, Tile } from "./visual";
+import { agentById, agents, appearance, check, checkAll, editing, failingChecks, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
 import { agentActions } from "./actions";
 import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, openLink, Segmented, share, canShare, refreshShare, type Tone } from "./ui";
 import { rowActions } from "./screens/Logs";
@@ -135,14 +123,6 @@ function Group(props: { title?: string; children?: JSX.Element; footer?: string 
   );
 }
 
-/** A line icon tinted with a theme colour. */
-type Ink = Parameters<typeof token>[0];
-
-function Icon(props: { src: typeof chevron; color: Ink; size?: number }) {
-  const n = props.size ?? 20;
-  return <Image src={props.src} accessibilityLabel="" style={{ width: n, height: n, tintColor: String(token(props.color)) }} />;
-}
-
 /** A row's trailing chevron. */
 const Chevron = () => <Icon src={chevron} color="muted-foreground" size={18} />;
 
@@ -173,43 +153,6 @@ function Row(props: { title: string; detail?: string; caption?: string; leading?
     </View>
   );
 }
-
-// ---------------------------------------------------------------- status
-
-/** How an agent is doing, in one word: drives colour, glyph and order. */
-type Condition = "ok" | "attention" | "down" | "checking";
-
-const condition = (a: Agent): Condition => {
-  const h = healthOf(a.id);
-  if (h.state === "down") return "down";
-  if (h.state !== "up") return "checking";
-  const st = h.status;
-  return st && (st.deliveries.dead || Object.keys(st.config.errors).length) ? "attention" : "ok";
-};
-
-/** Problems first, then by name. */
-const RANK: Record<Condition, number> = { down: 0, attention: 1, checking: 2, ok: 3 };
-const byCondition = (list: Agent[]) => [...list].sort((x, y) => RANK[condition(x)] - RANK[condition(y)] || x.name.localeCompare(y.name));
-
-const LOOK: Record<Condition, { glyph: typeof chevron; box: string; ink: Ink; label: string }> = {
-  ok: { glyph: icCheck, box: "bg-success", ink: "success-foreground", label: "healthy" },
-  attention: { glyph: alertIcon, box: "bg-warning", ink: "warning-foreground", label: "needs attention" },
-  down: { glyph: cross, box: "bg-danger", ink: "danger-foreground", label: "unreachable" },
-  checking: { glyph: clock, box: "bg-secondary", ink: "muted-foreground", label: "checking" },
-};
-
-/** A state as a shape in a tinted circle, so it reads without colour too. */
-function StatusIcon(props: { condition: Condition; size?: number }) {
-  const n = props.size ?? 32;
-  const l = () => LOOK[props.condition];
-  return (
-    <View accessibilityLabel={l().label} class={`items-center justify-center rounded-full ${l().box}`} style={{ width: n, height: n }}>
-      <Icon src={l().glyph} color={l().ink} size={Math.round(n * 0.55)} />
-    </View>
-  );
-}
-
-const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 // ---------------------------------------------------------------- agents
 
@@ -254,38 +197,6 @@ function AgentsPage() {
 }
 
 /** The answer to "is anything wrong?" before anything else, and how fresh it is. */
-function FleetHero() {
-  const counts = () => {
-    const c = { ok: 0, attention: 0, down: 0, checking: 0 };
-    for (const a of agents()) c[condition(a)]++;
-    return c;
-  };
-  const overall = (): Condition => {
-    const c = counts();
-    return c.down ? "down" : c.attention ? "attention" : c.checking ? "checking" : "ok";
-  };
-  const title = () => {
-    const c = counts();
-    return c.down ? T.mobile.heroDown(c.down) : c.attention ? T.mobile.heroAttention(c.attention) : c.checking ? T.mobile.heroChecking : T.mobile.heroHealthy;
-  };
-  const last = () => Math.max(0, ...agents().map((a) => healthOf(a.id).checkedAt ?? 0));
-  const tint = () => ({ ok: "bg-success", attention: "bg-warning", down: "bg-danger", checking: "bg-card" })[overall()];
-  const ink = () => ({ ok: "text-success-foreground", attention: "text-warning-foreground", down: "text-danger-foreground", checking: "text-card-foreground" })[overall()];
-  return (
-    <View testID="fleet-hero" class={`flex-row items-center gap-4 rounded-3xl px-5 py-5 ${tint()}`}>
-      <View class="h-14 w-14 items-center justify-center rounded-full bg-card">
-        <Icon src={LOOK[overall()].glyph} color={LOOK[overall()].ink} size={30} />
-      </View>
-      <View class="flex-1 gap-1">
-        <Text class={`text-[20px] font-bold ${ink()}`} style={{ numberOfLines: 2 }}>
-          {title()}
-        </Text>
-        <Text class={`text-[13px] ${ink()} opacity-80`}>{last() ? T.mobile.updated(fmtAgo(last())) : T.app.loading}</Text>
-      </View>
-    </View>
-  );
-}
-
 function Tally(props: { label: string; value: string; tone: Tone }) {
   const color = { ok: "text-success-foreground", bad: "text-danger-foreground", warn: "text-warning-foreground", info: "text-info-foreground", muted: "text-card-foreground" }[props.tone];
   return (
@@ -308,6 +219,7 @@ function AgentRow(props: { agent: Agent }) {
     if (h().state === "down") return { text: T.mobile.down, tone: "bad" };
     if (s?.deliveries.dead) return { text: T.mobile.deadBadge(s.deliveries.dead), tone: "bad" };
     if (s && Object.keys(s.config.errors).length) return { text: T.mobile.config, tone: "warn" };
+    if (failingChecks(h()).length) return { text: T.checks.badge(failingChecks(h()).length), tone: "bad" };
     return undefined;
   };
   return (
@@ -326,35 +238,6 @@ function AgentRow(props: { agent: Agent }) {
 }
 
 // ---------------------------------------------------------------- one agent
-
-const SECTION_ICON: Record<Section, typeof chevron> = {
-  overview: icOverview,
-  events: icEvents,
-  deliveries: icDeliveries,
-  logs: icLogs,
-  webhooks: icWebhooks,
-  ingest: icIngest,
-  profiles: icProfiles,
-  proxy: icProxy,
-  access: icAccess,
-  system: icSystem,
-};
-
-/** A group's colour for its sections' icons: monitor blue, configure violet, system grey. */
-const GROUP_TILE: Record<string, { box: string; ink: Ink }> = {
-  monitor: { box: "bg-info", ink: "info-foreground" },
-  configure: { box: "bg-[#f3f0ff] dark:bg-[#352c63]", ink: "primary" },
-  system: { box: "bg-secondary", ink: "muted-foreground" },
-};
-
-function Tile(props: { section: Section; group: string }) {
-  const t = GROUP_TILE[props.group] ?? GROUP_TILE.system;
-  return (
-    <View class={`h-9 w-9 items-center justify-center rounded-xl ${t.box}`}>
-      <Icon src={SECTION_ICON[props.section]} color={t.ink} size={19} />
-    </View>
-  );
-}
 
 function AgentPage(props: { id: string }) {
   refreshShare();
@@ -438,6 +321,20 @@ function AgentPage(props: { id: string }) {
             </View>
           </If>
         </View>
+        <If when={h().checks}>
+          <Group title={T.checks.title}>
+            {(h().checks ? checkLines(h().checks!) : []).map((l) => (
+              <Row
+                testID={`check-row-${l.key}`}
+                title={l.name}
+                detail={l.ok ? T.checks.ms(l.ms) : (l.error ?? l.state)}
+                leading={<StatusIcon condition={l.ok ? "ok" : "down"} size={28} />}
+                badge={l.ok ? undefined : { text: l.state, tone: "bad" }}
+                onPress={() => open("system")}
+              />
+            ))}
+          </Group>
+        </If>
         {groups.map((g) => (
           <Group title={T.groups[g]}>
             {SECTIONS.filter((x) => x.group === g).map((x) => (
@@ -543,6 +440,9 @@ const problems = (): Problem[] =>
     if (st?.deliveries.dead) out.push({ agent: a, title: T.mobile.deadOn(st.deliveries.dead, a.name), detail: T.mobile.deadHint, condition: "down", section: "deliveries" });
     const errs = Object.keys(st?.config.errors ?? {}).length;
     if (errs) out.push({ agent: a, title: T.mobile.configOn(errs, a.name), detail: T.mobile.configHint, condition: "attention", section: "system" });
+    const failing = failingChecks(h);
+    if (h.state === "up" && failing.length)
+      out.push({ agent: a, title: T.mobile.checksOn(failing.length, a.name), detail: T.mobile.checksHint(failing.map((n) => T.checks.names[n] ?? n).join(", ")), condition: "down", section: "system" });
     return out;
   });
 

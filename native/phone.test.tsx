@@ -12,6 +12,10 @@ const dl = { id: 9, event_id: ev.id, route: "razorpay-payments-prod", target: "h
 const net: Record<string, unknown> = {
   [`GET ${A}/api/whoami`]: { body: { name: "admin", role: "editor" } },
   [`GET ${A}/api/status`]: { body: st },
+  [`GET ${A}/api/health`]: { body: { healthy: false, draining: false, database: { ok: true, ms: 1 }, checked_at: "2026-12-14T06:00:00Z", listeners: [
+    { name: "proxy", addr: ":8080", url: "http://127.0.0.1:8080", tls: false, live: false, ready: false, ms: 3001, error: "Get \"http://127.0.0.1:8080/livez\": dial tcp 127.0.0.1:8080: connect: connection refused" },
+    { name: "webhook", addr: ":8081", url: "https://127.0.0.1:8081", tls: true, live: true, ready: true, ms: 2 },
+    { name: "admin", addr: "127.0.0.1:9000", url: "http://127.0.0.1:9000/very/long/admin/base/path", tls: false, live: true, ready: true, ms: 1 } ] } },
   [`GET ${A}/api/logs/summary*`]: { body: { by: "kind", items: [{ key: "relay", count: 1234, errors: 12, avg_ms: 85, bytes_out: 1, last_seen: "" }] } },
   [`GET ${A}/api/logs*`]: { body: { items: [{ id: 1, ts: "2026-12-14T06:00:00Z", level: "error", kind: "proxy_connect", direction: "outbound", msg: "tunnel failed", url: "https://very-long-host-name.example.com:443", status: 502, client: "billing", duration_ms: 1234 }], total: 1, limit: 100, offset: 0 } },
   [`GET ${A}/api/events*`]: { body: { items: [ev], total: 1, limit: 100, offset: 0 } },
