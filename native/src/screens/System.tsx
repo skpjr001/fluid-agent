@@ -1,10 +1,11 @@
 // The agent's status: version, listeners, configuration errors, deployment
 // notes, and a reload of the dynamic config.
 import { signal, Text, View } from "nsh";
-import { type Agent, api } from "../api";
+import { type Agent, api, type Status } from "../api";
 import { attempt } from "../load";
+import { T } from "../constants";
 import { canEdit, check, healthOf } from "../store";
-import { Btn, Card, ErrorBox, flash, fmtBytes, fmtTime, fmtUptime, KV, NoteRow, PageHeader } from "../ui";
+import { Actions, Btn, Card, copy, copyAction, ErrorBox, flash, fmtBytes, fmtTime, fmtUptime, KV, NoteRow, PageHeader, ShareButton } from "../ui";
 
 export function System(props: { agent: Agent }) {
   const a = props.agent;
@@ -14,7 +15,7 @@ export function System(props: { agent: Agent }) {
     busy.set(true);
     let errors = 0;
     if (await attempt(async () => (errors = Object.keys((await api.reload(a)).errors ?? {}).length), (m) => flash(m, "bad"))) {
-      flash(errors ? `Reloaded with ${errors} errors` : "Configuration reloaded", errors ? "warn" : "ok");
+      flash(errors ? T.status.reloadedErrors(errors) : T.status.reloaded, errors ? "warn" : "ok");
       void check(a);
     }
     busy.set(false);
@@ -23,48 +24,55 @@ export function System(props: { agent: Agent }) {
   return (
     <View class="gap-4">
       <PageHeader
-        title="Status"
+        title={T.status.title}
         subtitle={a.url}
         right={
-          <View class="flex-row gap-2">
+          <>
             <If when={canEdit(a.id)}>
-              <Btn label="Reload config" onPress={reload} busy={busy()} testID="reload" />
+              <Btn label={T.status.reload} onPress={reload} busy={busy()} testID="reload" />
             </If>
-            <Btn label="Refresh" onPress={() => void check(a)} />
-          </View>
+            <Btn label={T.common.refresh} onPress={() => void check(a)} />
+            <If when={s()}>
+              <Btn label={T.status.copy} onPress={() => void copy(JSON.stringify(s(), null, 2), T.status.what.status)} testID="status-copy" />
+              <ShareButton title={T.status.shareTitle(a.name)} text={statusText(a.name, a.url, s()!)} />
+            </If>
+          </>
         }
       />
       <If when={healthOf(a.id).state === "down"}>
-        <ErrorBox text={healthOf(a.id).error ?? "unreachable"} />
+        <ErrorBox text={healthOf(a.id).error ?? T.health.unreachable} />
       </If>
       <If when={s()}>
-        <Card title="Configuration errors">
-          <If when={errors().length > 0} else={<Text class="text-sm text-muted-foreground">None: every file loaded.</Text>}>
+        <Card title={T.status.configErrors}>
+          <If when={errors().length > 0} else={<Text class="text-sm text-muted-foreground">{T.status.noErrors}</Text>}>
             {errors().map(([file, err]) => (
+              <Actions title={file} actions={[copyAction(`${file}: ${err}`, T.status.what.error), copyAction(file, T.status.what.file)]}>
               <View class="gap-0.5 border-b border-border pb-2">
                 <Text class="font-mono text-xs text-foreground">{file}</Text>
                 <Text class="text-sm text-danger-foreground">{err}</Text>
               </View>
+              </Actions>
             ))}
           </If>
         </Card>
-        <Card title="Agent">
+        <Card title={T.status.agent}>
           <KV
             rows={[
-              ["Version", s()?.version],
-              ["Started", `${fmtTime(s()?.started_at)} (up ${fmtUptime(s()?.uptime_sec)})`],
-              ["Proxy", s()?.listeners.proxy],
-              ["Webhooks", s()?.listeners.webhook],
-              ["Console", s()?.listeners.admin],
-              ["Dynamic config", s()?.config.dir],
-              ["Loaded", fmtTime(s()?.config.loaded_at)],
-              ["Database", `${s()?.database.path} (${fmtBytes(s()?.database.size_bytes)}, ${s()?.database.retention_days} days kept)`],
-              ["Tracing", s()?.tracing ? "on" : "off"],
-              ["Log rows dropped", s()?.logs_dropped],
+              [T.status.version, s()?.version],
+              [T.status.started, T.status.startedValue(fmtTime(s()?.started_at), fmtUptime(s()?.uptime_sec))],
+              [T.status.proxy, s()?.listeners.proxy, "copy"],
+              [T.status.webhooks, s()?.listeners.webhook, "copy"],
+              [T.status.console, s()?.listeners.admin, "copy"],
+              [T.status.dynamicConfig, s()?.config.dir, "copy"],
+              [T.status.loaded, fmtTime(s()?.config.loaded_at)],
+              [T.status.databaseFile, s()?.database.path, "copy"],
+              [T.status.database, T.status.databaseValue(s()?.database.path ?? "", fmtBytes(s()?.database.size_bytes), s()?.database.retention_days ?? 0)],
+              [T.status.tracing, s()?.tracing ? T.status.on : T.status.off],
+              [T.status.dropped, s()?.logs_dropped],
             ]}
           />
         </Card>
-        <Card title="Deployment notes">
+        <Card title={T.status.notes}>
           {(s()?.deployment ?? []).map((n) => (
             <NoteRow level={n.level} text={`[${n.topic}] ${n.message}`} />
           ))}
@@ -72,4 +80,16 @@ export function System(props: { agent: Agent }) {
       </If>
     </View>
   );
+}
+
+/** The status as plain text, to share or paste into a ticket. */
+function statusText(name: string, url: string, s: Status): string {
+  const errs = Object.entries(s.config.errors ?? {});
+  return [
+    `${name} (${url})`,
+    `fluid-agent ${s.version}, up ${fmtUptime(s.uptime_sec)}`,
+    `deliveries: ${s.deliveries.pending} pending, ${s.deliveries.failed} retrying, ${s.deliveries.dead} dead`,
+    errs.length ? `config errors:\n${errs.map(([f, e]) => `  ${f}: ${e}`).join("\n")}` : "config: every file loaded",
+    ...(s.deployment ?? []).filter((n) => n.level !== "info").map((n) => `${n.level}: [${n.topic}] ${n.message}`),
+  ].join("\n");
 }

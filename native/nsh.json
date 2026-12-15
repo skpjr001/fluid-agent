@@ -2,7 +2,7 @@
   "name": "Fluid Agent",
   "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 3,
+  "build": 4,
   "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
@@ -19,7 +19,15 @@
       "kinds": [
         "normal"
       ]
-    }
+    },
+    "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https"
+      ]
+    },
+    "share": true
   },
   "theme": {
     "cssVars": {
@@ -119,6 +127,19 @@
         "dark": "#1d2125"
       },
       "image": "assets/splash.png"
+    }
+  },
+  "dependencies": {
+    "nsh-extra": {
+      "version": "^0.9.0",
+      "features": [
+        "share"
+      ],
+      "targets": [
+        "android",
+        "ios",
+        "macos"
+      ]
     }
   }
 }

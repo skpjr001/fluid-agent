@@ -4,6 +4,7 @@
 import { Image, mount, safeArea, Scroll, Text, untracked, View } from "nsh";
 import logo from "./assets/logo.svg";
 import { Window } from "nsh/desktop";
+import { T } from "./src/constants";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
 import { Fleet } from "./src/screens/Fleet";
@@ -31,12 +32,12 @@ function Sidebar() {
     <View testID="sidebar" class="w-[248px] border-r border-sidebar-border bg-sidebar">
       <View class="flex-row items-center gap-2 px-4 pb-2 pt-4">
         <Image src={logo} accessibilityLabel="" style={{ width: 24, height: 24 }} />
-        <Text class="flex-1 text-base font-semibold text-foreground">Fluid Agent</Text>
+        <Text class="flex-1 text-base font-semibold text-foreground">{T.app.name}</Text>
       </View>
       <Scroll class="flex-1">
         <View class="gap-0.5 px-2 pb-4">
-          <Item label="All agents" selected={isFleet()} onPress={() => go({ kind: "fleet" })} testID="nav-fleet" />
-          <Text class="px-2 pb-1 pt-4 text-xs font-medium text-muted-foreground">AGENTS</Text>
+          <Item label={T.nav.allAgents} selected={isFleet()} onPress={() => go({ kind: "fleet" })} testID="nav-fleet" />
+          <Text class="px-2 pb-1 pt-4 text-xs font-medium text-muted-foreground">{T.nav.agentsHeading}</Text>
           {agents().map((a) => (
             <View class="gap-0.5">
               <View
@@ -52,15 +53,15 @@ function Sidebar() {
                 <If when={(healthOf(a.id).status?.deliveries.dead ?? 0) > 0}>
                   <Badge text={String(healthOf(a.id).status?.deliveries.dead)} tone="bad" />
                 </If>
-                <View role="button" accessibilityLabel={`Edit ${a.name}`} onPress={() => editing.set({ mode: "edit", agent: a })} class="rounded px-1 hover:bg-sidebar">
-                  <Text class="text-xs text-muted-foreground">Edit</Text>
+                <View role="button" accessibilityLabel={T.nav.editAgent(a.name)} onPress={() => editing.set({ mode: "edit", agent: a })} class="rounded px-1 hover:bg-sidebar">
+                  <Text class="text-xs text-muted-foreground">{T.common.edit}</Text>
                 </View>
               </View>
               <If when={openId() === a.id}>
                 <View class="gap-0.5 pb-1 pl-4">
                   {SECTIONS.map((s, i) => (
                     <>
-                      {i === 0 || SECTIONS[i - 1].group !== s.group ? <Text class="px-2 pb-0.5 pt-2 text-[11px] text-muted-foreground">{s.group}</Text> : null}
+                      {i === 0 || SECTIONS[i - 1].group !== s.group ? <Text class="px-2 pb-0.5 pt-2 text-[11px] text-muted-foreground">{T.groups[s.group]}</Text> : null}
                       <Item label={s.label} selected={section() === s.key} onPress={() => go({ kind: "agent", id: a.id, section: s.key })} testID={`nav-${s.key}`} />
                     </>
                   ))}
@@ -69,7 +70,7 @@ function Sidebar() {
             </View>
           ))}
           <View role="button" testID="nav-add" onPress={() => editing.set({ mode: "add" })} class="mt-2 rounded-md border border-dashed border-sidebar-border px-2 py-1.5 hover:bg-sidebar-accent/60">
-            <Text class="text-sm text-muted-foreground">+ Add agent</Text>
+            <Text class="text-sm text-muted-foreground">{T.nav.addAgent}</Text>
           </View>
         </View>
       </Scroll>
@@ -129,7 +130,7 @@ function DesktopApp() {
     >
       <Sidebar />
       <View class="flex-1">
-        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
+        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">{T.app.loading}</Text>}>
           <Scroll class="flex-1">
             <View class="gap-4 p-6">{Content()}</View>
           </Scroll>
@@ -145,7 +146,7 @@ export function App() {
   return (
     <View class="flex-1 bg-background">
       <If when={compact()} else={<DesktopApp />}>
-        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">Loading…</Text>}>
+        <If when={loaded()} else={<Text class="p-6 text-sm text-muted-foreground">{T.app.loading}</Text>}>
           <MobileApp />
         </If>
       </If>
@@ -159,7 +160,7 @@ export function App() {
 }
 
 mount(() => (
-  <Window id="main" title="Fluid Agent" defaultSize={{ width: 1280, height: 820 }} minSize={{ width: 960, height: 600 }}>
+  <Window id="main" title={T.app.name} defaultSize={{ width: 1280, height: 820 }} minSize={{ width: 960, height: 600 }}>
     {App}
   </Window>
 ));

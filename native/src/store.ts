@@ -3,9 +3,9 @@
 import { setColorScheme, signal, Storage, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import { type Agent, api, errText, type Role, type Status } from "./api";
+import { COMPACT_WIDTH, POLL_MS, STORAGE, T } from "./constants";
 
-const KEY = "agents";
-export const POLL_MS = 15_000;
+export { POLL_MS };
 
 export type Section =
   | "overview"
@@ -19,18 +19,23 @@ export type Section =
   | "access"
   | "system";
 
-export const SECTIONS: { key: Section; label: string; group: "Traffic" | "Configuration" | "Agent" }[] = [
-  { key: "overview", label: "Overview", group: "Traffic" },
-  { key: "events", label: "Events", group: "Traffic" },
-  { key: "deliveries", label: "Deliveries", group: "Traffic" },
-  { key: "logs", label: "Logs", group: "Traffic" },
-  { key: "webhooks", label: "Webhooks", group: "Configuration" },
-  { key: "ingest", label: "Ingest rules", group: "Configuration" },
-  { key: "profiles", label: "Forward profiles", group: "Configuration" },
-  { key: "proxy", label: "Proxy & clients", group: "Configuration" },
-  { key: "access", label: "Access", group: "Configuration" },
-  { key: "system", label: "Status", group: "Agent" },
-];
+const GROUP: Record<Section, keyof typeof T.groups> = {
+  overview: "Traffic",
+  events: "Traffic",
+  deliveries: "Traffic",
+  logs: "Traffic",
+  webhooks: "Configuration",
+  ingest: "Configuration",
+  profiles: "Configuration",
+  proxy: "Configuration",
+  access: "Configuration",
+  system: "Agent",
+};
+export const SECTIONS: { key: Section; label: string; group: keyof typeof T.groups }[] = (Object.keys(GROUP) as Section[]).map((key) => ({
+  key,
+  label: T.sections[key],
+  group: GROUP[key],
+}));
 
 /** What the content pane shows: every agent, or one agent's section. */
 export type View = { kind: "fleet" } | { kind: "agent"; id: string; section: Section };
@@ -52,7 +57,7 @@ export const loaded = signal(false);
 export const editing = signal<{ mode: "add" } | { mode: "edit"; agent: Agent } | null>(null);
 
 /** Phones and narrow windows (below 760 points wide): the mobile layout. */
-export const compact = () => windowSize().width < 760;
+export const compact = () => windowSize().width < COMPACT_WIDTH;
 
 /** The mobile layout's pages: the agents, one agent, one of its sections. */
 export type Route = { name: "agents" } | { name: "agent"; id: string } | { name: "section"; id: string; section: Section };
@@ -64,13 +69,13 @@ export type Appearance = "system" | "light" | "dark";
 /** Light, dark or the system's: the user's choice, kept in storage. */
 export const appearance = signal<Appearance>("system");
 export async function loadAppearance() {
-  const v = await Storage.getItem("appearance");
+  const v = await Storage.getItem(STORAGE.appearance);
   if (v === "light" || v === "dark") setAppearance(v);
 }
 export function setAppearance(v: Appearance) {
   appearance.set(v);
   setColorScheme(v);
-  void Storage.setItem("appearance", v);
+  void Storage.setItem(STORAGE.appearance, v);
 }
 
 /** Goes to `v`: the desktop's content pane, or the mobile layout's pages
@@ -94,7 +99,7 @@ export function newId(): string {
 
 export async function loadAgents(): Promise<void> {
   try {
-    const raw = await Storage.getItem(KEY);
+    const raw = await Storage.getItem(STORAGE.agents);
     const list = raw ? (JSON.parse(raw) as Agent[]) : [];
     agents.set(Array.isArray(list) ? list.filter((a) => a && a.id && a.url) : []);
   } catch (e) {
@@ -106,7 +111,7 @@ export async function loadAgents(): Promise<void> {
 
 async function save(list: Agent[]): Promise<void> {
   agents.set(list);
-  await Storage.setItem(KEY, JSON.stringify(list));
+  await Storage.setItem(STORAGE.agents, JSON.stringify(list));
 }
 
 export async function saveAgent(a: Agent): Promise<void> {

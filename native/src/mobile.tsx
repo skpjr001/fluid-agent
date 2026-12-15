@@ -9,6 +9,7 @@ import tabActivity from "../assets/tab-activity.svg";
 import tabAgents from "../assets/tab-agents.svg";
 import tabSettings from "../assets/tab-settings.svg";
 import { type Agent, api, type LogRow } from "./api";
+import { ACTIVITY_MAX, ACTIVITY_PER_AGENT, ACTIVITY_SINCE, T } from "./constants";
 import { loader, reloadAll } from "./load";
 import { Access } from "./screens/Access";
 import { LogPanel, Logs } from "./screens/Logs";
@@ -18,14 +19,16 @@ import { Resources } from "./screens/Resources";
 import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
 import { agentById, agents, appearance, check, checkAll, editing, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
-import { Badge, Btn, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, levelTone, plural, Segmented, statusTone, type Tone } from "./ui";
+import { agentActions } from "./actions";
+import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, levelTone, openLink, plural, Segmented, share, canShare, refreshShare, statusTone, type Tone } from "./ui";
+import { rowActions } from "./screens/Logs";
 
 /** The root pages' header title: the logo and the app's name. */
 function BrandTitle() {
   return (
     <View class="flex-row items-center gap-2.5">
       <Image src={logo} accessibilityLabel="" style={{ width: 28, height: 28 }} />
-      <Text class="text-[18px] font-bold text-foreground">Fluid Agent</Text>
+      <Text class="text-[18px] font-bold text-foreground">{T.app.name}</Text>
     </View>
   );
 }
@@ -149,28 +152,28 @@ function AgentsPage() {
   const cfgErrors = () => list().reduce((n, a) => n + Object.keys(healthOf(a.id).status?.config.errors ?? {}).length, 0);
   return (
     <NavPage
-      title="Agents"
+      title={T.mobile.tabs.agents}
       {...headerLook}
       headerTitle={<BrandTitle />}
-      headerRight={<HeaderAction label="Add agent" glyph="+" testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}
+      headerRight={<HeaderAction label={T.mobile.addAgent} glyph="+" testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}
     >
       <Page onRefresh={checkAll} testID="agents-page">
         <If
           when={list().length > 0}
           else={
             <View class="items-center gap-4 rounded-2xl bg-card px-6 py-10">
-              <Image src={logo} accessibilityLabel="Fluid Agent" style={{ width: 64, height: 64 }} />
-              <Text class="text-center text-[15px] text-muted-foreground">No agents yet. Add one with its console URL and an admin token from its admin.json.</Text>
-              <Btn label="Add agent" variant="primary" onPress={() => editing.set({ mode: "add" })} />
+              <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 64, height: 64 }} />
+              <Text class="text-center text-[15px] text-muted-foreground">{T.mobile.emptyAgents}</Text>
+              <Btn label={T.mobile.addAgent} variant="primary" onPress={() => editing.set({ mode: "add" })} />
             </View>
           }
         >
           <View class="flex-row gap-3">
-            <Tally label="Reachable" value={`${up()} / ${list().length}`} tone={up() === list().length ? "ok" : "bad"} />
-            <Tally label="Dead" value={String(dead())} tone={dead() ? "bad" : "muted"} />
-            <Tally label="Config errors" value={String(cfgErrors())} tone={cfgErrors() ? "warn" : "muted"} />
+            <Tally label={T.mobile.reachable} value={`${up()} / ${list().length}`} tone={up() === list().length ? "ok" : "bad"} />
+            <Tally label={T.mobile.dead} value={String(dead())} tone={dead() ? "bad" : "muted"} />
+            <Tally label={T.mobile.configErrors} value={String(cfgErrors())} tone={cfgErrors() ? "warn" : "muted"} />
           </View>
-          <Group title={plural(list().length, "agent")}>
+          <Group title={T.mobile.agents(list().length)}>
             {list().map((a) => (
               <AgentRow agent={a} />
             ))}
@@ -197,15 +200,16 @@ function AgentRow(props: { agent: Agent }) {
   const a = props.agent;
   const h = () => healthOf(a.id);
   const detail = () =>
-    h().state === "down" ? (h().error ?? "unreachable") : h().status ? `${h().status!.version} · up ${fmtUptime(h().status!.uptime_sec)}` : a.url;
+    h().state === "down" ? (h().error ?? T.health.unreachable) : h().status ? T.mobile.agentDetail(h().status!.version, fmtUptime(h().status!.uptime_sec)) : a.url;
   const badge = (): { text: string; tone: Tone } | undefined => {
     const s = h().status;
-    if (h().state === "down") return { text: "down", tone: "bad" };
-    if (s?.deliveries.dead) return { text: `${s.deliveries.dead} dead`, tone: "bad" };
-    if (s && Object.keys(s.config.errors).length) return { text: "config", tone: "warn" };
+    if (h().state === "down") return { text: T.mobile.down, tone: "bad" };
+    if (s?.deliveries.dead) return { text: T.mobile.deadBadge(s.deliveries.dead), tone: "bad" };
+    if (s && Object.keys(s.config.errors).length) return { text: T.mobile.config, tone: "warn" };
     return undefined;
   };
   return (
+    <Actions title={a.name} actions={agentActions(a)}>
     <Row
       testID={`nav-agent-${a.name}`}
       title={a.name}
@@ -214,6 +218,7 @@ function AgentRow(props: { agent: Agent }) {
       badge={badge()}
       onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
     />
+    </Actions>
   );
 }
 
@@ -233,6 +238,7 @@ const TILE: Record<Section, { text: string; tone: "blue" | "green" | "purple" | 
 };
 
 function AgentPage(props: { id: string }) {
+  refreshShare();
   const a = () => agentById(props.id);
   const h = () => healthOf(props.id);
   const s = () => h().status;
@@ -242,32 +248,32 @@ function AgentPage(props: { id: string }) {
     if (k === "webhooks") return String(st.config.webhooks);
     if (k === "ingest") return String(st.config.ingest_rules);
     if (k === "profiles") return String(st.config.profiles);
-    if (k === "proxy") return plural(st.config.clients, "client");
+    if (k === "proxy") return T.mobile.clients(st.config.clients);
     return undefined;
   };
   const badge = (k: Section): { text: string; tone: Tone } | undefined => {
     const st = s();
     if (!st) return undefined;
-    if (k === "deliveries" && st.deliveries.dead) return { text: `${st.deliveries.dead} dead`, tone: "bad" };
-    if (k === "deliveries" && st.deliveries.failed) return { text: `${st.deliveries.failed} retrying`, tone: "warn" };
-    if (k === "system" && Object.keys(st.config.errors).length) return { text: plural(Object.keys(st.config.errors).length, "error"), tone: "bad" };
+    if (k === "deliveries" && st.deliveries.dead) return { text: T.mobile.deadBadge(st.deliveries.dead), tone: "bad" };
+    if (k === "deliveries" && st.deliveries.failed) return { text: T.mobile.retryingBadge(st.deliveries.failed), tone: "warn" };
+    if (k === "system" && Object.keys(st.config.errors).length) return { text: T.mobile.errorsBadge(Object.keys(st.config.errors).length), tone: "bad" };
     return undefined;
   };
-  const groups = ["Traffic", "Configuration", "Agent"] as const;
+  const groups = Object.keys(T.groups) as (keyof typeof T.groups)[];
   return (
     <NavPage
-      title={a()?.name ?? "Agent"}
+      title={a()?.name ?? T.mobile.agent}
       {...headerLook}
       headerTitle={
         <HeaderTitle
-          title={a()?.name ?? "Agent"}
+          title={a()?.name ?? T.mobile.agent}
           dot={h().state}
-          subtitle={h().state === "up" ? `Connected · ${s()?.version ?? ""}` : h().state === "down" ? "Unreachable" : "Checking…"}
+          subtitle={h().state === "up" ? T.mobile.connectedVersion(s()?.version ?? "") : h().state === "down" ? T.health.down : T.health.checking}
         />
       }
       headerRight={
         <If when={a()}>
-          <HeaderButton label="Edit" testID="agent-edit" onPress={() => editing.set({ mode: "edit", agent: a()! })} />
+          <HeaderButton label={T.common.edit} testID="agent-edit" onPress={() => editing.set({ mode: "edit", agent: a()! })} />
         </If>
       }
     >
@@ -276,26 +282,35 @@ function AgentPage(props: { id: string }) {
           <View class="flex-row items-center gap-2.5">
             <Dot state={h().state} />
             <Text class="flex-1 text-[17px] font-semibold text-card-foreground">
-              {h().state === "up" ? "Connected" : h().state === "down" ? "Unreachable" : "Checking…"}
+              {h().state === "up" ? T.health.up : h().state === "down" ? T.health.down : T.health.checking}
             </Text>
             {h().role ? <Badge text={h().role!} tone={h().role === "editor" ? "info" : "muted"} /> : null}
           </View>
           <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
             {a()?.url ?? ""}
           </Text>
+          <If when={a()}>
+            <View class="flex-row flex-wrap gap-2">
+              <Pill label={T.common.copyUrl} testID="agent-copy-url" onPress={() => void copy(a()!.url, T.agentMenu.url)} />
+              <Pill label={T.common.openInBrowser} testID="agent-open" onPress={() => void openLink(a()!.url)} />
+              <If when={canShare()}>
+                <Pill label={T.common.shareShort} testID="agent-share" onPress={() => void share({ title: a()!.name, text: `${a()!.name}: ${a()!.url}` })} />
+              </If>
+            </View>
+          </If>
           <If when={h().state === "down"}>
-            <ErrorBox text={h().error ?? "unreachable"} />
+            <ErrorBox text={h().error ?? T.health.unreachable} />
           </If>
           <If when={s()}>
             <View class="flex-row border-t border-border pt-3">
-              <Fact label="Version" value={s()?.version ?? ""} />
-              <Fact label="Uptime" value={fmtUptime(s()?.uptime_sec)} />
-              <Fact label="Checked" value={fmtAgo(h().checkedAt)} />
+              <Fact label={T.mobile.version} value={s()?.version ?? ""} />
+              <Fact label={T.mobile.uptime} value={fmtUptime(s()?.uptime_sec)} />
+              <Fact label={T.mobile.checked} value={fmtAgo(h().checkedAt)} />
             </View>
           </If>
         </View>
         {groups.map((g) => (
-          <Group title={g}>
+          <Group title={T.groups[g]}>
             {SECTIONS.filter((x) => x.group === g).map((x) => (
               <Row
                 testID={`nav-${x.key}`}
@@ -310,6 +325,15 @@ function AgentPage(props: { id: string }) {
         ))}
       </Page>
     </NavPage>
+  );
+}
+
+/** A small rounded action under a card's text. */
+function Pill(props: { label: string; onPress: () => void; testID?: string }) {
+  return (
+    <View role="button" testID={props.testID} onPress={props.onPress} hitSlop={4} class="h-8 items-center justify-center rounded-full bg-secondary px-3 active:bg-accent">
+      <Text class="text-[13px] font-medium text-primary">{props.label}</Text>
+    </View>
   );
 }
 
@@ -330,7 +354,7 @@ function SectionPage(props: { id: string; section: Section }) {
   const a = agentById(props.id);
   const label = SECTIONS.find((x) => x.key === props.section)?.label ?? "";
   const body = () => {
-    if (!a) return <Text class="text-muted-foreground">This agent was removed.</Text>;
+    if (!a) return <Text class="text-muted-foreground">{T.mobile.removed}</Text>;
     switch (props.section) {
       case "overview":
         return <Overview agent={a} />;
@@ -371,10 +395,10 @@ const problems = (): Problem[] =>
     const h = healthOf(a.id);
     const st = h.status;
     const out: Problem[] = [];
-    if (h.state === "down") out.push({ agent: a, title: `${a.name} is unreachable`, detail: h.error ?? "", tone: "bad", section: "system" });
-    if (st?.deliveries.dead) out.push({ agent: a, title: `${plural(st.deliveries.dead, "dead delivery")} on ${a.name}`.replace("deliverys", "deliveries"), detail: "out of retries: retry them from Deliveries", tone: "bad", section: "deliveries" });
+    if (h.state === "down") out.push({ agent: a, title: T.mobile.isDown(a.name), detail: h.error ?? "", tone: "bad", section: "system" });
+    if (st?.deliveries.dead) out.push({ agent: a, title: T.mobile.deadOn(st.deliveries.dead, a.name), detail: T.mobile.deadHint, tone: "bad", section: "deliveries" });
     const errs = Object.keys(st?.config.errors ?? {}).length;
-    if (errs) out.push({ agent: a, title: `${plural(errs, "config error")} on ${a.name}`, detail: "a file did not load", tone: "warn", section: "system" });
+    if (errs) out.push({ agent: a, title: T.mobile.configOn(errs, a.name), detail: T.mobile.configHint, tone: "warn", section: "system" });
     return out;
   });
 
@@ -384,7 +408,7 @@ function ActivityPage() {
     const lists = await Promise.all(
       agents().map(async (agent) => {
         try {
-          return (await api.logs(agent, { level: "warn", since: "24h", limit: 30 })).items.map((l) => ({ agent, l }));
+          return (await api.logs(agent, { level: "warn", since: ACTIVITY_SINCE, limit: ACTIVITY_PER_AGENT })).items.map((l) => ({ agent, l }));
         } catch {
           return [] as { agent: Agent; l: LogRow }[];
         }
@@ -393,18 +417,18 @@ function ActivityPage() {
     return lists
       .flat()
       .sort((x, y) => Date.parse(y.l.ts) - Date.parse(x.l.ts))
-      .slice(0, 100);
+      .slice(0, ACTIVITY_MAX);
   });
   return (
-    <NavPage title="Activity" {...headerLook} headerTitle={<HeaderTitle title="Activity" subtitle="Every agent, last 24 hours" />}>
+    <NavPage title={T.mobile.activity} {...headerLook} headerTitle={<HeaderTitle title={T.mobile.activity} subtitle={T.mobile.activitySubtitle} />}>
       <Page onRefresh={() => Promise.all([feed.reload(), checkAll()])} testID="activity-page">
-        <Group title="Needs attention">
+        <Group title={T.mobile.needsAttention}>
           <If
             when={problems().length > 0}
             else={
               <View class="flex-row items-center gap-3 bg-card px-4 py-3.5">
                 <Dot state="up" />
-                <Text class="flex-1 text-[15px] text-card-foreground">All agents are healthy</Text>
+                <Text class="flex-1 text-[15px] text-card-foreground">{T.mobile.healthy}</Text>
               </View>
             }
           >
@@ -418,13 +442,14 @@ function ActivityPage() {
             ))}
           </If>
         </Group>
-        <Group title="Warnings and errors">
+        <Group title={T.mobile.warnings}>
           <If when={(feed.data() ?? []).length === 0}>
             <View class="bg-card px-4 py-3.5">
-              <Text class="text-[15px] text-muted-foreground">{feed.loading() && !feed.data() ? "Loading…" : "Nothing in the last 24 hours."}</Text>
+              <Text class="text-[15px] text-muted-foreground">{feed.loading() && !feed.data() ? T.app.loading : T.mobile.nothing}</Text>
             </View>
           </If>
           {(feed.data() ?? []).map(({ agent, l }) => (
+            <Actions title={T.logs.entryOf(agent.name, l.id)} actions={rowActions(l)}>
             <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
               <View class="flex-1 gap-1.5">
                 <View class="flex-row flex-wrap items-center gap-1.5">
@@ -440,6 +465,7 @@ function ActivityPage() {
               </View>
               <Text class="text-xl text-muted-foreground/50">›</Text>
             </View>
+            </Actions>
           ))}
         </Group>
       </Page>
@@ -454,41 +480,43 @@ function ActivityPage() {
 
 function SettingsPage() {
   return (
-    <NavPage title="Settings" {...headerLook} headerTitle={<HeaderTitle title="Settings" />}>
+    <NavPage title={T.mobile.settings} {...headerLook} headerTitle={<HeaderTitle title={T.mobile.settings} />}>
       <Page onRefresh={checkAll} testID="settings-page">
         <View class="items-center gap-2 rounded-2xl bg-card px-4 py-6">
-          <Image src={logo} accessibilityLabel="Fluid Agent" style={{ width: 72, height: 72 }} />
-          <Text class="text-xl font-bold text-card-foreground">Fluid Agent</Text>
-          <Text class="text-[13px] text-muted-foreground">{`Version ${appInfo().version ?? "dev"}`}</Text>
-          <Text class="text-center text-[13px] text-muted-foreground">Runs your fluid-agents through their console API.</Text>
+          <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
+          <Text class="text-xl font-bold text-card-foreground">{T.app.name}</Text>
+          <Text class="text-[13px] text-muted-foreground">{T.app.version(appInfo().version ?? "dev")}</Text>
+          <Text class="text-center text-[13px] text-muted-foreground">{T.app.about}</Text>
         </View>
         <View class="gap-2">
-          <Text class="px-4 text-[13px] font-semibold uppercase text-muted-foreground">Appearance</Text>
+          <Text class="px-4 text-[13px] font-semibold uppercase text-muted-foreground">{T.mobile.appearance}</Text>
           <View class="rounded-2xl bg-card p-3">
             <Segmented
               value={appearance()}
               onChange={setAppearance}
               options={[
-                { value: "system", label: "System" },
-                { value: "light", label: "Light" },
-                { value: "dark", label: "Dark" },
+                { value: "system", label: T.mobile.system },
+                { value: "light", label: T.mobile.light },
+                { value: "dark", label: T.mobile.dark },
               ]}
             />
           </View>
         </View>
-        <Group title="Agents" footer="Agents are checked every 15 seconds while the app is open.">
+        <Group title={T.mobile.agentsGroup} footer={T.mobile.agentsFooter}>
           {agents().map((a) => (
-            <Row title={a.name} detail={a.url} leading={<Dot state={healthOf(a.id).state} />} value="Edit" onPress={() => editing.set({ mode: "edit", agent: a })} />
+            <Actions title={a.name} actions={agentActions(a)}>
+              <Row title={a.name} detail={a.url} leading={<Dot state={healthOf(a.id).state} />} value={T.common.edit} onPress={() => editing.set({ mode: "edit", agent: a })} />
+            </Actions>
           ))}
           <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[52px] flex-row items-center bg-card px-4 active:bg-secondary">
-            <Text class="text-[16px] font-medium text-primary">Add agent</Text>
+            <Text class="text-[16px] font-medium text-primary">{T.mobile.addAgent}</Text>
           </View>
         </Group>
-        <Group title="Security">
+        <Group title={T.mobile.security}>
           <View class="gap-1 bg-card px-4 py-3">
-            <Text class="text-[15px] text-card-foreground">Tokens stay on this device</Text>
+            <Text class="text-[15px] text-card-foreground">{T.mobile.tokensStay}</Text>
             <Text class="text-[13px] text-muted-foreground">
-              Each agent's admin token is kept in this app's storage, in plain text. Prefer viewer tokens where you only watch, and rotate a token in the agent's admin.json if the device is lost.
+              {T.mobile.tokensText}
             </Text>
           </View>
         </Group>
@@ -515,7 +543,7 @@ function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: nu
         <View
           role="tab"
           testID={`tab-${it.key}`}
-          accessibilityLabel={it.badge ? `${it.title}, ${it.badge} need attention` : it.title}
+          accessibilityLabel={it.badge ? T.mobile.needAttention(it.title, it.badge) : it.title}
           accessibilityState={{ selected: props.selected === i }}
           onPress={() => props.onSelect(i)}
           class="flex-1 items-center gap-1 pb-1 pt-2"
@@ -573,9 +601,9 @@ export function MobileApp() {
           tab.set(i);
         }}
         items={[
-          { key: "agents", title: "Agents", icon: tabAgents },
-          { key: "activity", title: "Activity", icon: tabActivity, badge: count() ? String(count()) : undefined },
-          { key: "settings", title: "Settings", icon: tabSettings },
+          { key: "agents", title: T.mobile.tabs.agents, icon: tabAgents },
+          { key: "activity", title: T.mobile.tabs.activity, icon: tabActivity, badge: count() ? String(count()) : undefined },
+          { key: "settings", title: T.mobile.tabs.settings, icon: tabSettings },
         ]}
       />
     </View>

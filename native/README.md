@@ -37,9 +37,11 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 | `App.tsx` | the window; the desktop layout (sidebar and content pane) |
 | `src/mobile.tsx` | the phone layout: the bottom bar and its tabs (Agents → agent → section, Activity, Settings), headers, pull to refresh |
 | `src/api.ts` | the console API client (Bearer token, timeouts, SSE stream parser) |
-| `src/store.ts` | saved agents, health polling (every 15 s), the current view |
+| `src/constants.ts` | **every text the app shows and every value it is tuned by** (poll interval, limits, timeouts, storage keys, resource templates), in one place: screens never hard-code them |
+| `src/store.ts` | saved agents, health polling, the current view |
+| `src/actions.ts` | the menu an agent offers wherever it is listed |
 | `assets/` | the logo (`logo.svg`), the app icon (`icon.png`, 1024×1024) and launch image (`splash.png`) rendered from it, and the bottom bar's icons |
-| `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts |
+| `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts, copy / share / open helpers and the action menu |
 | `src/screens/` | one file per section, plus the add/edit agent form |
 
 ## Package
@@ -48,7 +50,20 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 nsh package . --target linux     # also: macos, windows
 ```
 
+Android, iOS and macOS builds link [nsh-extra](https://crates.io/crates/nsh-extra)'s share sheet, which is Rust: they need the [Rust toolchain](https://rustup.rs) and its target for the device (`rustup target add aarch64-linux-android armv7-linux-androideabi` for Android, with the Android NDK). Linux and Windows builds don't link it (`"targets"` in `nsh.json`), so they need neither.
+
 This writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Agent.tar.gz`. Add `--format deb` for a Debian package, `--format appimage` for an AppImage, or use `--target android` for an APK.
+
+## Copy, share, open
+
+- **Copy buttons** sit on everything worth pasting elsewhere: request and response headers and bodies, event bodies, JSON, a new client's token, and URLs, addresses and paths in detail rows.
+- **Hold a row** (phones) or **right-click it** (desktops) for its menu: agents, log entries, events, deliveries, webhooks / ingest rules / profiles, proxy clients, routes and config errors. Every detail value has one too.
+- **Log entries** copy as JSON, as a **cURL command** that replays the captured request, or by their parts (message, URL, client, trace ID).
+- **A new proxy client** copies as its token, as the **proxy URL** (`http://name:token@agent:8080`, for `HTTP_PROXY`) or as the **`X-Agent-Key` header**.
+- **Share…** opens the system's share sheet on Android, iOS and macOS: an agent, a log entry, an event, a delivery, a resource's JSON or an agent's status as text. It's hidden where there is no share sheet (Linux, Windows).
+- **Open in browser** opens an agent's web console.
+
+`copy.test.tsx` checks the copies, the menus and the cURL command.
 
 ## Light and dark
 

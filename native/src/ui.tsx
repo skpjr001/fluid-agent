@@ -1,9 +1,11 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
-import { cleanup, platform, safeArea, Scroll, signal, Text, type JSX, View, windowSize } from "nsh";
-import { AlertDialog, Dialog, Input, Sheet } from "nsh/base";
+import { cleanup, Clipboard, Image, openUrl, platform, safeArea, Scroll, signal, Text, token, type JSX, View, windowSize } from "nsh";
+import { AlertDialog, ContextMenu, Dialog, Input, MenuItem, MenuSeparator, Sheet } from "nsh/base";
+import copyIcon from "../assets/copy.svg";
 import { Haptics } from "nsh/mobile";
 import { compact } from "./store";
+import { DOT_CLASS, ICON, SHARE_MAX_CHARS, SHARE_TARGETS, T, TOAST_COPIED_MS, TOAST_MS } from "./constants";
 
 export { compact };
 
@@ -55,7 +57,7 @@ function SheetView(props: { p: ModalProps }) {
       grabber
       grabberClass="items-center pb-1 pt-2"
       grabberContent={<View class="h-1.5 w-10 rounded-full bg-muted-foreground/30" />}
-      grabberAccessibilityLabel="Sheet height"
+      grabberAccessibilityLabel={T.common.sheetHeight}
       accessibilityLabel={p.title}
       onOpenChange={({ open }) => {
         if (!open) p.onClose();
@@ -70,7 +72,7 @@ function SheetView(props: { p: ModalProps }) {
           <Text class="flex-1 text-lg font-semibold text-popover-foreground" style={{ numberOfLines: 1 }}>
             {p.title}
           </Text>
-          <View role="button" accessibilityLabel="Close" onPress={p.onClose} hitSlop={8} class="h-8 w-8 items-center justify-center rounded-full bg-secondary active:bg-accent">
+          <View role="button" accessibilityLabel={T.common.close} onPress={p.onClose} hitSlop={8} class="h-8 w-8 items-center justify-center rounded-full bg-secondary active:bg-accent">
             <Text class="text-sm text-muted-foreground">✕</Text>
           </View>
         </View>
@@ -104,7 +106,7 @@ function CentredModal(props: ModalProps) {
           <Text class="flex-1 text-base font-semibold text-popover-foreground" style={{ numberOfLines: 1 }}>
             {props.title}
           </Text>
-          <View role="button" accessibilityLabel="Close" onPress={props.onClose} class="rounded px-2 py-1 hover:bg-accent">
+          <View role="button" accessibilityLabel={T.common.close} onPress={props.onClose} class="rounded px-2 py-1 hover:bg-accent">
             <Text class="text-sm text-muted-foreground">✕</Text>
           </View>
         </View>
@@ -129,12 +131,12 @@ export function fmtTime(ts?: string): string {
 }
 
 export function fmtAgo(ms?: number): string {
-  if (!ms) return "never";
+  if (!ms) return T.common.never;
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 5) return "just now";
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  return `${Math.floor(s / 3600)}h ago`;
+  if (s < 5) return T.common.justNow;
+  if (s < 60) return T.common.ago(s, "s");
+  if (s < 3600) return T.common.ago(Math.floor(s / 60), "m");
+  return T.common.ago(Math.floor(s / 3600), "h");
 }
 
 export function fmtUptime(sec?: number): string {
@@ -152,7 +154,7 @@ export function fmtBytes(n?: number): string {
   return `${(n / 1024 / 1024).toFixed(1)} MiB`;
 }
 
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = T.common.plural;
 
 // ---------------------------------------------------------------- tones
 
@@ -217,7 +219,7 @@ export function Badge(props: { text: string; tone?: Tone }) {
 }
 
 export function Dot(props: { state: "unknown" | "checking" | "up" | "down" }) {
-  const c = () => ({ up: "bg-[#22a06b]", down: "bg-destructive", checking: "bg-[#e2b203]", unknown: "bg-muted-foreground/40" })[props.state];
+  const c = () => DOT_CLASS[props.state];
   return <View accessibilityLabel={props.state} class={`h-2 w-2 rounded-full ${c()}`} />;
 }
 
@@ -362,27 +364,48 @@ export function NoteRow(props: { level: string; text: string }) {
   );
 }
 
-export function KV(props: { rows: [string, string | number | undefined | null][] }) {
+/** Label / value rows. Every value can be copied: held (phones) or right
+ * clicked (desktops); rows whose value is a URL, address, path or id also
+ * show a copy button. */
+export function KV(props: { rows: [string, string | number | undefined | null, ("copy" | "open")?][] }) {
   return (
     <View class="gap-1.5">
       {props.rows
         .filter(([, v]) => v !== undefined && v !== null && v !== "")
-        .map(([k, v]) => (
-          <View class={compact() ? "gap-0.5" : "flex-row gap-3"}>
-            <Text class={compact() ? "text-[13px] text-muted-foreground" : "w-40 text-sm text-muted-foreground"}>{k}</Text>
-            <View class="flex-1" selectable>
-              <Text class="text-sm text-foreground">{String(v)}</Text>
+        .map(([k, v, mark]) => (
+          <Actions title={k} actions={[copyAction(String(v), k), { label: T.copy.labelled(k), copy: `${k}: ${v}`, what: k }, ...(mark === "open" ? [openAction(String(v))] : [])]}>
+            <View class={compact() ? "gap-0.5" : "flex-row items-center gap-3"}>
+              <Text class={compact() ? "text-[13px] text-muted-foreground" : "w-40 text-sm text-muted-foreground"}>{k}</Text>
+              <View class="flex-1 flex-row items-center gap-2">
+                <View class="flex-1" selectable>
+                  <Text class="text-sm text-foreground">{String(v)}</Text>
+                </View>
+                {mark ? <CopyButton text={String(v)} what={k} /> : null}
+              </View>
             </View>
-          </View>
+          </Actions>
         ))}
     </View>
   );
 }
 
-export function Code(props: { text: string }) {
+/** Monospaced text in a box (headers, bodies, JSON, tokens), with a title
+ * and a copy button over it. */
+export function Code(props: { text: string; title?: string; what?: string; copy?: boolean; testID?: string }) {
+  const what = () => props.what ?? props.title ?? T.copy.text;
   return (
-    <View class={`border border-border bg-muted px-3 py-2 ${compact() ? "rounded-xl" : "rounded"}`} selectable>
-      <Text class="font-mono text-xs text-foreground">{props.text}</Text>
+    <View class="gap-1.5">
+      {props.title || props.copy !== false ? (
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 text-sm font-semibold text-foreground">{props.title ?? ""}</Text>
+          {props.copy !== false ? <CopyButton text={props.text} what={what()} label={T.common.copy} testID={props.testID ? `${props.testID}-copy` : undefined} /> : null}
+        </View>
+      ) : null}
+      <Actions title={props.title} actions={[copyAction(props.text, what())]}>
+        <View testID={props.testID} class={`border border-border bg-muted px-3 py-2 ${compact() ? "rounded-xl" : "rounded"}`} selectable>
+          <Text class="font-mono text-xs text-foreground">{props.text}</Text>
+        </View>
+      </Actions>
     </View>
   );
 }
@@ -444,17 +467,159 @@ export function Chevron() {
   );
 }
 
+// ---------------------------------------------------------------- copy, open
+
+/** Puts `text` on the clipboard and says so. */
+export async function copy(text: string, what: string = T.copy.text) {
+  try {
+    const r = await Clipboard.writeText(text);
+    if (r === "failed") flash(T.copy.failed(what), "bad");
+    else flash(T.copy.copied(what), "ok", TOAST_COPIED_MS);
+  } catch (e) {
+    flash(T.copy.error(e instanceof Error ? e.message : String(e)), "bad");
+  }
+}
+
+/** Opens a web address in the browser. */
+export async function openLink(url: string) {
+  try {
+    const r = await openUrl(url);
+    if (!r.opened) flash(T.copy.noApp(url), "warn");
+  } catch (e) {
+    flash(T.copy.openFailed(url, e instanceof Error ? e.message : String(e)), "bad");
+  }
+}
+
+/** Whether this platform has a share sheet (iOS, Android, macOS; not Linux
+ * or Windows), known once asked at start. */
+export const canShare = signal(false);
+/** Asks again whether there is a share sheet (on start, and as share buttons appear). */
+type ShareModule = (typeof import("nsh-extra"))["Share"];
+let shareModule: Promise<ShareModule | null> | null = null;
+/** nsh-extra's Share, linked only where there is a share sheet (nsh.json
+ * "targets"): loaded on first use, null elsewhere. */
+const loadShare = () =>
+  (shareModule ??= SHARE_TARGETS.includes(platform.os) ? import("nsh-extra").then((m) => m.Share, () => null) : Promise.resolve(null));
+
+export function refreshShare() {
+  void loadShare().then((Share) => (Share ? Share.available() : false)).then(
+    (v) => {
+      if (v !== canShare()) canShare.set(v);
+    },
+    () => canShare.set(false),
+  );
+}
+refreshShare();
+
+/** Opens the system's share sheet with `text` (and a link). */
+export async function share(content: { title?: string; text?: string; url?: string }) {
+  try {
+    const Share = await loadShare();
+    if (!Share) throw new Error("no share sheet here");
+    await Share.show({ ...content, text: content.text?.slice(0, SHARE_MAX_CHARS) });
+  } catch (e) {
+    flash(T.copy.shareFailed(e instanceof Error ? e.message : String(e)), "bad");
+  }
+}
+
+/** A Share button, shown only where there is a share sheet. */
+export function ShareButton(props: { title?: string; text?: string; url?: string; label?: string; testID?: string }) {
+  refreshShare();
+  return (
+    <If when={canShare()}>
+      <Btn label={props.label ?? T.common.share} small onPress={() => void share({ title: props.title, text: props.text, url: props.url })} testID={props.testID ?? "share"} />
+    </If>
+  );
+}
+
+/** A menu's Share entry, where there is a share sheet (else nothing). */
+export const shareActions = (content: { title?: string; text?: string; url?: string }): Action[] =>
+  canShare() ? [{ label: T.common.share, run: () => void share(content), icon: ICON.share }] : [];
+
+/** One entry of an `Actions` menu: copies `copy`, or runs `run`. */
+export type Action = { label: string; copy?: string; what?: string; run?: () => void; icon?: string; destructive?: boolean };
+
+export const copyAction = (text: string, what: string, label = T.copy.action(what)): Action => ({ label, copy: text, what, icon: ICON.copy });
+export const jsonAction = (value: unknown, what: string = T.copy.json): Action => ({ label: T.copy.asJson, copy: JSON.stringify(value, null, 2), what, icon: ICON.json });
+export const openAction = (url: string): Action => ({ label: T.common.openInBrowser, run: () => void openLink(url), icon: ICON.open });
+
+const runAction = (a: Action) => {
+  if (a.copy !== undefined) void copy(a.copy, a.what ?? "Text");
+  else a.run?.();
+};
+
+/** A menu of actions on `children`: a finger held on it (phones: the
+ * system's menu on iOS, a sheet elsewhere) or a right click (desktops). */
+export function Actions(props: { actions: Action[]; title?: string; children: JSX.Element; testID?: string }) {
+  const acts = () => props.actions.filter((a) => a.copy !== "" );
+  return (
+    <ContextMenu
+      testID={props.testID}
+      title={props.title}
+      items={platform.os === "ios" ? acts().map((a, i) => ({ id: String(i), label: a.label, icon: a.icon ?? null, destructive: a.destructive })) : undefined}
+      onSelect={({ id }) => {
+        const a = acts()[Number(id)];
+        if (a) runAction(a);
+      }}
+      trigger={props.children}
+      grabber
+      grabberClass="items-center pb-1 pt-2"
+      grabberContent={<View class="h-1.5 w-10 rounded-full bg-muted-foreground/30" />}
+      backdropClass="bg-black/40"
+      popupClass={compact() ? "rounded-t-2xl bg-popover px-2 pt-1" : "min-w-[190px] rounded-md border border-border bg-popover p-1 shadow-lg"}
+      popupStyle={compact() ? { paddingBottom: safeArea().bottom + 8 } : undefined}
+    >
+      <>
+        {compact() && props.title ? (
+          <View class="px-3 pb-2 pt-1">
+            <Text class="text-[13px] font-semibold text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {props.title}
+            </Text>
+          </View>
+        ) : null}
+        {compact() && props.title ? <MenuSeparator class="h-px bg-border" /> : null}
+        {acts().map((a) => (
+          <MenuItem
+            onSelect={() => runAction(a)}
+            destructive={a.destructive}
+            class={compact() ? "rounded-xl px-3 py-3.5 active:bg-accent" : "rounded px-2.5 py-1.5 hover:bg-accent focus:bg-accent"}
+          >
+            <Text class={`${compact() ? "text-[16px]" : "text-sm"} ${a.destructive ? "text-danger-foreground" : "text-popover-foreground"}`}>{a.label}</Text>
+          </MenuItem>
+        ))}
+      </>
+    </ContextMenu>
+  );
+}
+
+/** A small copy button: the copy icon (with a label on wide windows when given). */
+export function CopyButton(props: { text: string; what: string; label?: string; testID?: string }) {
+  return (
+    <View
+      role="button"
+      testID={props.testID}
+      accessibilityLabel={T.copy.action(props.what)}
+      onPress={() => void copy(props.text, props.what)}
+      hitSlop={8}
+      class={`flex-row items-center gap-1.5 ${compact() ? "h-8 rounded-full bg-secondary px-2.5 active:bg-accent" : "h-6 rounded px-1.5 hover:bg-accent"}`}
+    >
+      <Image src={copyIcon} accessibilityLabel="" style={{ width: compact() ? 15 : 13, height: compact() ? 15 : 13, tintColor: token("muted-foreground") }} />
+      {props.label ? <Text class={`${compact() ? "text-[13px]" : "text-xs"} font-medium text-muted-foreground`}>{props.label}</Text> : null}
+    </View>
+  );
+}
+
 // ---------------------------------------------------------------- toast
 
 export const toast = signal<{ text: string; tone: Tone; id: number } | null>(null);
 let toastId = 0;
-export function flash(text: string, tone: Tone = "ok") {
+export function flash(text: string, tone: Tone = "ok", ms = TOAST_MS) {
   const id = ++toastId;
   toast.set({ text, tone, id });
   if (mobileOS) Haptics.notification(tone === "bad" ? "error" : tone === "warn" ? "warning" : "success");
   setTimeout(() => {
     if (toast()?.id === id) toast.set(null);
-  }, 4000);
+  }, ms);
 }
 
 export function Toaster() {
@@ -470,12 +635,12 @@ export function Toaster() {
 }
 
 /** Asks before something that cannot be undone; resolves true when confirmed. */
-export async function confirm(title: string, description: string, action = "Delete"): Promise<boolean> {
+export async function confirm(title: string, description: string, action: string = T.common.delete): Promise<boolean> {
   const r = await AlertDialog.show({
     title,
     description,
     actions: [
-      { label: "Cancel", role: "cancel", id: "cancel" },
+      { label: T.common.cancel, role: "cancel", id: "cancel" },
       { label: action, role: "destructive", id: "ok" },
     ],
     closeOnEscape: true,

@@ -1,5 +1,6 @@
 // HTTP client for one fluid-agent console API (the admin listener), with the
 // agent's own token. Every call carries `Authorization: Bearer <token>`.
+import { LOG_PAGE, REQUEST_TIMEOUT_MS, T } from "./constants";
 
 export interface Agent {
   id: string;
@@ -144,7 +145,7 @@ export function normalizeUrl(raw: string): string {
   return u;
 }
 
-export async function call<T>(agent: Agent, method: string, path: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
+export async function call<T>(agent: Agent, method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bearer ${agent.token}`, Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let res: Response;
@@ -156,7 +157,7 @@ export async function call<T>(agent: Agent, method: string, path: string, body?:
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    throw new ApiError(`cannot reach ${agent.name}: ${errText(e)}`, 0);
+    throw new ApiError(T.api.unreachable(agent.name, errText(e)), 0);
   }
   const text = await res.text();
   if (!res.ok) {
@@ -167,15 +168,15 @@ export async function call<T>(agent: Agent, method: string, path: string, body?:
     } catch {
       // not JSON: keep the text
     }
-    if (res.status === 401) msg = "the token was refused (401): check it in the agent's admin.json";
-    if (res.status === 403 && !msg) msg = "forbidden (403): a viewer token, or this address is not in the console's allowlist";
-    throw new ApiError(msg || `HTTP ${res.status}`, res.status);
+    if (res.status === 401) msg = T.api.refused;
+    if (res.status === 403 && !msg) msg = T.api.forbidden;
+    throw new ApiError(msg || T.api.http(res.status), res.status);
   }
   if (!text) return undefined as T;
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new ApiError(`not a fluid-agent console API (got ${res.headers.get("content-type") || "no content type"}): check the URL`, res.status);
+    throw new ApiError(T.api.notConsole(res.headers.get("content-type") || T.api.noContentType), res.status);
   }
 }
 
@@ -197,7 +198,7 @@ export const api = {
   reload: (a: Agent) => call<{ reloaded: boolean; errors: Record<string, string> }>(a, "POST", "/api/reload"),
 
   logs: (a: Agent, f: { kind?: string; level?: string; q?: string; since?: string; offset?: number; limit?: number }) =>
-    call<Page<LogRow>>(a, "GET", "/api/logs" + qs({ kind: f.kind, level: f.level, q: f.q, since: f.since, offset: f.offset, limit: f.limit ?? 100 })),
+    call<Page<LogRow>>(a, "GET", "/api/logs" + qs({ kind: f.kind, level: f.level, q: f.q, since: f.since, offset: f.offset, limit: f.limit ?? LOG_PAGE })),
   log: (a: Agent, id: number) => call<LogDetail>(a, "GET", `/api/logs/${id}`),
   summary: (a: Agent, by: string, since?: string) =>
     call<{ items: { key: string; count: number; errors: number; avg_ms: number }[] }>(a, "GET", "/api/logs/summary" + qs({ by, since })),

@@ -28,3 +28,25 @@ export function prettyBody(body?: string, b64?: string): string {
   }
   return text;
 }
+
+const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** The captured request as a curl command, to replay it from a shell.
+ * Pseudo headers (`:authority`) and ones curl sets itself are left out;
+ * a body that is not text is left out with a note. */
+export function curlOf(method: string | undefined, url: string, headers?: Record<string, string[]>, body?: string, b64?: string): string {
+  // one line per option, the first with the method and the URL
+  const parts = [method && method !== "GET" ? `curl -X ${method} ${sq(url)}` : `curl ${sq(url)}`];
+  const skip = new Set(["host", "content-length", "connection", "accept-encoding", "transfer-encoding"]);
+  for (const [k, vs] of Object.entries(headers ?? {})) {
+    if (k.startsWith(":") || skip.has(k.toLowerCase())) continue;
+    for (const v of vs) parts.push(`-H ${sq(`${k}: ${v}`)}`);
+  }
+  let data = body ?? "";
+  if (!data && b64) {
+    const text = prettyBody(undefined, b64);
+    data = text.startsWith("(") && text.endsWith("binary data)") ? "" : text;
+  }
+  if (data) parts.push(`--data-raw ${sq(data)}`);
+  return parts.join(" \\\n  ");
+}

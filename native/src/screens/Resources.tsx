@@ -3,28 +3,14 @@
 import { signal, Text, View } from "nsh";
 import { type Agent, api, RESOURCE_ID, type ResourceKind } from "../api";
 import { attempt, loader } from "../load";
+import { T, TEMPLATES } from "../constants";
 import { canEdit } from "../store";
-import { Badge, Btn, Chevron, Code, confirm, listBox, rowBox, Empty, ErrorBox, Field, flash, Modal, PageHeader } from "../ui";
+import { type Action, Actions, Badge, Btn, Chevron, Code, confirm, copy, copyAction, listBox, rowBox, Empty, ErrorBox, Field, flash, jsonAction, Modal, openAction, PageHeader, ShareButton, shareActions } from "../ui";
 
 const META: Record<ResourceKind, { title: string; singular: string; subtitle: string; template: Record<string, unknown> }> = {
-  webhooks: {
-    title: "Webhooks",
-    singular: "webhook",
-    subtitle: "Relayed from /hooks/<id> to a target (sync, or stored and delivered with retries)",
-    template: { id: "new-webhook", target: "http://app.internal:8000/webhooks/provider", async: true, allowed_ips: ["203.0.113.0/24"] },
-  },
-  ingest: {
-    title: "Ingest rules",
-    singular: "ingest rule",
-    subtitle: "Callbacks matched by path and delivered to targets",
-    template: { id: "new-rule", match: { type: "suffix", value: "/callbacks/provider" }, targets: ["http://app.internal:8000/callbacks"], allowed_ips: ["203.0.113.0/24"] },
-  },
-  profiles: {
-    title: "Forward profiles",
-    singular: "profile",
-    subtitle: "Named upstreams for POST /forward; the agent adds their credentials",
-    template: { name: "provider", base_url: "https://api.example.com/v1", headers: { Authorization: "Bearer CHANGE-ME" }, allowed_methods: ["GET", "POST"] },
-  },
+  webhooks: { ...T.resources.webhooks, template: TEMPLATES.webhooks },
+  ingest: { ...T.resources.ingest, template: TEMPLATES.ingest },
+  profiles: { ...T.resources.profiles, template: TEMPLATES.profiles },
 };
 
 const strip = (o: Record<string, unknown>) => {
@@ -52,9 +38,9 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
         right={
           <View class="flex-row gap-2">
             <If when={editor()}>
-              <Btn label={`New ${m.singular}`} variant="primary" onPress={() => open(null)} testID={`new-${props.kind}`} />
+              <Btn label={T.resources.add(m.singular)} variant="primary" onPress={() => open(null)} testID={`new-${props.kind}`} />
             </If>
-            <Btn label="Refresh" onPress={() => void list.reload()} />
+            <Btn label={T.common.refresh} onPress={() => void list.reload()} />
           </View>
         }
       />
@@ -62,17 +48,18 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
         <ErrorBox text={list.error()} />
       </If>
       <If when={list.data() && list.data()!.length === 0}>
-        <Empty text={`No ${m.title.toLowerCase()} on this agent.`} />
+        <Empty text={T.resources.none(m.title)} />
       </If>
       <View class={listBox()}>
         {(list.data() ?? []).map((item) => (
+          <Actions title={T.resources.item(m.singular, String(item[idKey]))} actions={itemActions(item, idKey, m.singular)}>
           <View role="button" onPress={() => open(item)} class={`flex-row items-center gap-3 ${rowBox()}`}>
           <View class="flex-1 gap-1.5">
             <View class="flex-row items-center gap-2">
               <Text class="flex-1 text-sm font-semibold text-foreground">{String(item[idKey])}</Text>
-              {item.disabled ? <Badge text="disabled" tone="warn" /> : null}
-              {item.async ? <Badge text="async" tone="info" /> : null}
-              {Array.isArray(item.allowed_ips) && item.allowed_ips.length ? <Badge text={`${item.allowed_ips.length} IP rules`} /> : <Badge text="default IPs" />}
+              {item.disabled ? <Badge text={T.resources.disabled} tone="warn" /> : null}
+              {item.async ? <Badge text={T.resources.async} tone="info" /> : null}
+              {Array.isArray(item.allowed_ips) && item.allowed_ips.length ? <Badge text={T.resources.ipRules(item.allowed_ips.length)} /> : <Badge text={T.resources.defaultIps} />}
             </View>
             <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
               {summary(item)}
@@ -80,6 +67,7 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
           </View>
           <Chevron />
           </View>
+          </Actions>
         ))}
       </View>
       <If when={editingItem()}>
@@ -100,12 +88,24 @@ export function Resources(props: { agent: Agent; kind: ResourceKind }) {
   );
 }
 
+/** A row's menu: its id, its target or base URL, the whole item as JSON. */
+function itemActions(item: Record<string, unknown>, idKey: string, singular: string): Action[] {
+  const w = T.resources.what;
+  const out: Action[] = [copyAction(String(item[idKey]), w.id, T.resources.copyId(singular))];
+  const url = typeof item.target === "string" ? item.target : typeof item.base_url === "string" ? item.base_url : undefined;
+  if (url) out.push(copyAction(url, w.url), openAction(url));
+  if (Array.isArray(item.targets) && item.targets.length) out.push(copyAction(item.targets.join("\n"), w.targets));
+  out.push(jsonAction(strip(item), `${singular[0].toUpperCase()}${singular.slice(1)}`));
+  out.push(...shareActions({ title: T.resources.item(singular, String(item[idKey])), text: JSON.stringify(strip(item), null, 2) }));
+  return out;
+}
+
 function summary(item: Record<string, unknown>): string {
   const parts: string[] = [];
   if (item.target) parts.push(`→ ${item.target}`);
-  if (Array.isArray(item.mirrors) && item.mirrors.length) parts.push(`+${item.mirrors.length} mirrors`);
+  if (Array.isArray(item.mirrors) && item.mirrors.length) parts.push(T.resources.mirrors(item.mirrors.length));
   if (Array.isArray(item.targets)) parts.push(`→ ${item.targets.join(", ")}`);
-  if (item.match) parts.push(`match ${JSON.stringify(item.match)}`);
+  if (item.match) parts.push(T.resources.match(JSON.stringify(item.match)));
   if (item.base_url) parts.push(String(item.base_url));
   if (item.description) parts.push(String(item.description));
   return parts.join(" · ");
@@ -130,7 +130,7 @@ function Editor(props: {
     try {
       obj = JSON.parse(text());
     } catch (e) {
-      error.set(`Not valid JSON: ${String(e)}`);
+      error.set(T.resources.notJson(String(e)));
       return;
     }
     busy.set(true);
@@ -141,16 +141,16 @@ function Editor(props: {
     );
     busy.set(false);
     if (ok) {
-      flash(props.id ? `Saved ${m.singular} ${props.id}` : `Created ${m.singular}`);
+      flash(props.id ? T.resources.saved(m.singular, props.id) : T.resources.created(m.singular));
       props.onSaved();
     }
   };
 
   const remove = async () => {
     if (!props.id) return;
-    if (!(await confirm(`Delete ${m.singular} ${props.id}?`, "Its file is removed from the agent's dynamic config. This cannot be undone."))) return;
+    if (!(await confirm(T.resources.confirmDelete(m.singular, props.id), T.resources.confirmDeleteText))) return;
     if (await attempt(() => api.remove(props.agent, props.kind, props.id!), (msg) => error.set(msg))) {
-      flash(`Deleted ${m.singular} ${props.id}`);
+      flash(T.resources.deleted(m.singular, props.id!));
       props.onSaved();
     }
   };
@@ -158,25 +158,31 @@ function Editor(props: {
   return (
     <Modal
       open
-      title={props.id ? `${m.singular} ${props.id}` : `New ${m.singular}`}
+      title={props.id ? T.resources.item(m.singular, props.id) : T.resources.add(m.singular)}
       onClose={props.onClose}
       width={760}
       footer={
         props.readOnly ? (
-          <Btn label="Close" onPress={props.onClose} />
+          <>
+            <Btn label={T.common.copyJson} onPress={() => void copy(text(), T.copy.json)} testID="resource-copy" />
+            <ShareButton title={props.id ? T.resources.item(m.singular, props.id) : m.singular} text={text()} />
+            <View class="flex-1" />
+            <Btn label={T.common.close} onPress={props.onClose} />
+          </>
         ) : (
           <>
-            {props.id ? <Btn label="Delete" variant="danger" onPress={remove} testID="resource-delete" /> : null}
+            <Btn label={T.common.copyJson} onPress={() => void copy(text(), T.copy.json)} testID="resource-copy" />
+            {props.id ? <Btn label={T.common.delete} variant="danger" onPress={remove} testID="resource-delete" /> : null}
             <View class="flex-1" />
-            <Btn label="Cancel" onPress={props.onClose} />
-            <Btn label="Save" variant="primary" onPress={save} busy={busy()} testID="resource-save" />
+            <Btn label={T.common.cancel} onPress={props.onClose} />
+            <Btn label={T.common.save} variant="primary" onPress={save} busy={busy()} testID="resource-save" />
           </>
         )
       }
     >
       <If when={props.readOnly} else={<Field value={text()} onChange={text.set} multiline mono rows={20} testID="resource-json" />}>
-        <Text class="text-xs text-muted-foreground">Read only: this agent's token is a viewer token.</Text>
-        <Code text={text()} />
+        <Text class="text-xs text-muted-foreground">{T.common.readOnly}</Text>
+        <Code text={text()} what={T.copy.json} copy={false} />
       </If>
       <If when={error()}>
         <ErrorBox text={error()} />
