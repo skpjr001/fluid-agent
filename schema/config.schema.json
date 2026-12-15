@@ -23,7 +23,7 @@
     "admin_addr": {
       "type": "string",
       "default": "127.0.0.1:9000",
-      "description": "Admin API and UI listener; keep on localhost."
+      "description": "Admin API and UI listener. Default 127.0.0.1:9000 on a host (reach it through an SSH tunnel) and :9000 in a container (loopback there is unreachable for a reverse proxy). Env: FLUID_ADMIN_ADDR."
     },
     "proxy_base_path": {
       "description": "Path prefix for POST /forward and /healthz on the proxy listener, e.g. \"/relay\". Requests work with or without the prefix, so the reverse proxy may strip it or not.",
@@ -36,7 +36,7 @@
       "pattern": "^((/[A-Za-z0-9._~-]+)+/?|/?)$"
     },
     "admin_base_path": {
-      "description": "Path prefix for the console and API, e.g. \"/fluid-admin\". Empty: taken from X-Forwarded-Prefix sent by a trusted proxy. Requests work with or without the prefix, so the reverse proxy may strip it or not.",
+      "description": "Path prefix for the console and API, e.g. \"/fluid-admin\". Requests work with or without the prefix, so the reverse proxy may strip it or not. Empty: the console takes the prefix from X-Forwarded-Prefix, or works it out in the browser when a proxy strips it silently; a proxy that keeps the prefix needs this set. Env: FLUID_ADMIN_BASE_PATH.",
       "type": "string",
       "pattern": "^((/[A-Za-z0-9._~-]+)+/?|/?)$"
     },

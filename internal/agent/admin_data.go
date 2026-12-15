@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
-	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -274,28 +272,34 @@ func (a *Admin) stream(w http.ResponseWriter, r *http.Request) {
 
 // ---------- UI ----------
 
-// uiBase returns the external path prefix of the console: admin_base_path,
-// or X-Forwarded-Prefix from a trusted reverse proxy that stripped it.
+// uiBase returns the external path prefix of the console when it is known:
+// admin_base_path, or X-Forwarded-Prefix from the reverse proxy that
+// stripped it (Traefik StripPrefix, nginx/Envoy configs that set it).
+//
+// The header is honoured from any peer: it only changes the links in the
+// index page sent back to that same request, it must be a plain path
+// ([A-Za-z0-9._~-] segments) and the page is served no-store, so it cannot
+// reach anyone else or point outside this origin.
 func (a *Admin) uiBase(r *http.Request) string {
 	if a.app.cfg.AdminBasePath != "" {
 		return a.app.cfg.AdminBasePath
 	}
-	fp := r.Header.Get("X-Forwarded-Prefix")
-	if fp == "" || len(a.app.cfg.Trusted) == 0 {
-		return ""
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return ""
-	}
-	peer, err := netip.ParseAddr(host)
-	if err != nil || !config.PrefixesContain(a.app.cfg.Trusted, peer) {
-		return ""
-	}
-	if b, err := config.NormalizeBasePath(fp); err == nil {
+	if b, err := config.NormalizeBasePath(r.Header.Get("X-Forwarded-Prefix")); err == nil {
 		return b
 	}
 	return ""
+}
+
+// relativeRoot is the way back from the request path to the console root as
+// a relative URL: "." for /, /logs; ".." for /logs/1; "../.." for /a/b/c.
+// Links built on it work under any prefix a reverse proxy stripped without
+// saying so.
+func relativeRoot(path string) string {
+	n := strings.Count(path, "/") - 1
+	if n <= 0 {
+		return "."
+	}
+	return strings.TrimSuffix(strings.Repeat("../", n), "/")
 }
 
 // uiHandler serves the embedded single-page UI with strict security headers.
@@ -319,9 +323,19 @@ func (a *Admin) uiHandler(ui fs.FS) http.Handler {
 			files.ServeHTTP(w, r)
 			return
 		}
-		// "/" and client-side routes get index.html with the base path filled in
-		base := html.EscapeString(a.uiBase(r))
+		// "/" and client-side routes get index.html with the base path filled
+		// in. Unknown base: relative asset links, plus the path this server
+		// saw, from which app.js works out the prefix in front of it.
+		base := a.uiBase(r)
+		assets := base
+		if base == "" {
+			assets = relativeRoot(r.URL.Path)
+		}
+		page := bytes.ReplaceAll(index, []byte("{{BASE}}"), []byte(html.EscapeString(base)))
+		page = bytes.ReplaceAll(page, []byte("{{ASSETS}}"), []byte(html.EscapeString(assets)))
+		page = bytes.ReplaceAll(page, []byte("{{PATH}}"), []byte(html.EscapeString(r.URL.EscapedPath())))
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(bytes.ReplaceAll(index, []byte("{{BASE}}"), []byte(base)))
+		h.Set("Cache-Control", "no-store") // the links depend on this request's path and headers
+		w.Write(page)
 	})
 }

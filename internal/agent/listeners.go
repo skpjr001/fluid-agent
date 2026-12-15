@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,64 @@ func (app *App) healthHandler() http.Handler {
 		if !app.serveHealth(w, r, r.URL.Path) {
 			http.NotFound(w, r)
 		}
+	})
+}
+
+// ---------- untrusted reverse proxies ----------
+
+// untrustedProxies remembers peers that forwarded requests (they sent
+// X-Forwarded-For) without being in trusted_proxies. Behind such a proxy
+// every client looks like the proxy: allowlists, rate limits and logs see
+// its address, and the default allowlist (private networks) admits the
+// whole internet through it. Each peer is reported once.
+type untrustedProxies struct {
+	mu    sync.Mutex
+	peers map[netip.Addr]string // peer -> first listener it was seen on
+}
+
+// maxUntrustedPeers bounds the set; a busy deployment only needs the first few.
+const maxUntrustedPeers = 16
+
+func (u *untrustedProxies) see(peer netip.Addr, listener string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, ok := u.peers[peer]; ok || len(u.peers) >= maxUntrustedPeers {
+		return false
+	}
+	if u.peers == nil {
+		u.peers = map[netip.Addr]string{}
+	}
+	u.peers[peer] = listener
+	return true
+}
+
+// notes reports the peers seen so far, for the Status page.
+func (u *untrustedProxies) notes() []DeployNote {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var out []DeployNote
+	for peer, l := range u.peers {
+		out = append(out, DeployNote{Level: "warn", Topic: "access", Message: untrustedMsg(peer, l)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Message < out[j].Message })
+	return out
+}
+
+func untrustedMsg(peer netip.Addr, listener string) string {
+	return fmt.Sprintf("a reverse proxy at %s forwards to the %s listener (it sends X-Forwarded-For) but is not in trusted_proxies: allowlists, rate limits and logs see %s for every client, and the default allowlist admits it; add its address or subnet to trusted_proxies (FLUID_TRUSTED_PROXIES)", peer, listener, peer)
+}
+
+// spotProxy notices requests forwarded by a peer that is not trusted. The
+// forward proxy's own traffic (CONNECT, absolute URLs) is skipped: clients
+// behind their own proxies send X-Forwarded-For there legitimately.
+func (app *App) spotProxy(listener string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Forwarded-For") != "" && r.Method != http.MethodConnect && !r.URL.IsAbs() {
+			if peer := peerAddr(r); peer.IsValid() && !config.PrefixesContain(app.cfg.Trusted, peer) && app.untrusted.see(peer, listener) {
+				slog.Warn(untrustedMsg(peer, listener), "kind", "deploy", "topic", "access", "listener", listener, "peer", peer.String())
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

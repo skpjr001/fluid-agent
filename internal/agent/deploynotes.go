@@ -60,6 +60,18 @@ func detectEnv() hostEnv {
 	return e
 }
 
+// commonDir is the deepest directory containing both a and b ("/" at worst).
+func commonDir(a, b string) string {
+	for a != b {
+		if len(a) > len(b) {
+			a = filepath.Dir(a)
+		} else {
+			b = filepath.Dir(b)
+		}
+	}
+	return a
+}
+
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // onMount reports whether path lives on a mount other than the root filesystem.
@@ -113,17 +125,22 @@ func listenScope(addr string) (host string, port int, loopback bool) {
 func deploymentNotes(cfg *config.StaticConfig, snap *snapshot, env hostEnv, envAdminToken bool, now time.Time) []DeployNote {
 	var n notes
 
+	if len(cfg.FromEnv) > 0 {
+		n.add("info", "config", "settings from the environment (they override config.json): %s", strings.Join(cfg.FromEnv, ", "))
+	}
+
 	// ---- runtime ----
 	switch {
 	case env.Container != "":
 		n.add("info", "runtime", "running in a %s container", env.Container)
 		n.add("info", "runtime", "outbound calls (proxy, /forward, deliveries) leave through the host's network (NAT): the host's public IP is the one providers must allowlist")
+		home := commonDir(filepath.Dir(absPath(cfg.Database.Path)), absPath(cfg.DynamicDir))
 		if !env.onMount(filepath.Dir(cfg.Database.Path)) {
-			n.add("warn", "storage", "database %s is not on a mounted volume: logs, events and pending deliveries are lost when the container is removed; mount a volume at %s",
-				cfg.Database.Path, filepath.Dir(cfg.Database.Path))
+			n.add("warn", "storage", "database %s is not on a mounted volume: logs, events and pending deliveries are lost when the container is removed; mount one folder at %s (config.json, data/, dynamic/)",
+				cfg.Database.Path, home)
 		}
 		if !env.onMount(cfg.DynamicDir) {
-			n.add("warn", "config", "dynamic config dir %s is not mounted from the host: changes made in the console are lost when the container is removed", cfg.DynamicDir)
+			n.add("warn", "config", "dynamic config dir %s is not mounted from the host: changes made in the console are lost when the container is removed; mount one folder at %s", cfg.DynamicDir, home)
 		}
 	case env.Systemd:
 		n.add("info", "runtime", "running on the host under systemd")
@@ -227,8 +244,8 @@ func deploymentNotes(cfg *config.StaticConfig, snap *snapshot, env hostEnv, envA
 	switch {
 	case cfg.AdminBasePath != "":
 		n.add("info", "admin", "console at %s/ (works with or without prefix stripping)", cfg.AdminBasePath)
-	case len(cfg.TrustedProxies) > 0:
-		n.add("info", "admin", "console base path follows X-Forwarded-Prefix from trusted proxies (e.g. Traefik StripPrefix); set admin_base_path to fix it")
+	default:
+		n.add("info", "admin", "console works at / or under any prefix a reverse proxy strips (from X-Forwarded-Prefix, or worked out in the browser); behind a proxy that does not strip it, set admin_base_path")
 	}
 	editors, viewers := 0, 0
 	for _, t := range snap.admin.Tokens {

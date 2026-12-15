@@ -60,6 +60,7 @@ type App struct {
 	notes   []DeployNote
 
 	draining  atomic.Bool       // shutting down: /readyz answers 503
+	untrusted untrustedProxies  // reverse proxies seen in front that are not in trusted_proxies
 	addrs     map[string]string // listener name -> bound address; set before listening is closed
 	listening chan struct{}     // closed once every listener accepts connections
 	hooks     hooks.Hooks       // your code before/after startup and shutdown
@@ -566,15 +567,17 @@ type runningServer struct {
 
 // Handlers with base paths applied, as served (also used by tests).
 // The proxy and the console check their access.json allowlist before anything else.
-func (app *App) proxyHandler() http.Handler { return app.accessGuard("proxy", app.proxy) }
+func (app *App) proxyHandler() http.Handler {
+	return app.spotProxy("proxy", app.accessGuard("proxy", app.proxy))
+}
 
 func (app *App) webhookHandler() http.Handler {
 	// each route checks its allowed_ips; every call is captured in full (RQH/RQB/RSH/RSB)
-	return app.captureInbound(stripBasePath(app.cfg.WebhookBasePath, app.inbound.Handler()))
+	return app.spotProxy("webhook", app.captureInbound(stripBasePath(app.cfg.WebhookBasePath, app.inbound.Handler())))
 }
 
 func (app *App) adminHandler() http.Handler {
-	return app.accessGuard("admin", stripBasePath(app.cfg.AdminBasePath, app.admin.Handler()))
+	return app.spotProxy("admin", app.accessGuard("admin", stripBasePath(app.cfg.AdminBasePath, app.admin.Handler())))
 }
 
 // openListeners binds every listener (with TLS where configured) plus any

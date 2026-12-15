@@ -112,13 +112,15 @@ Existing files are never overwritten. Each item is logged as `info` with `kind: 
 
 On a host (systemd) or in a container; directly with built-in HTTPS or behind nginx, Traefik or Caddy; on a root domain, a subdomain or a path. See **[deploy/README.md](deploy/README.md)** for the full matrix and ready-made configs, all covered by an end-to-end test behind the real proxies.
 
-* `webhook_base_path`, `admin_base_path`, `proxy_base_path` mount a listener under a path; requests work whether or not the reverse proxy strips the prefix. The console also honours `X-Forwarded-Prefix` from a trusted proxy.
+* `webhook_base_path`, `admin_base_path`, `proxy_base_path` mount a listener under a path; requests work whether or not the reverse proxy strips the prefix.
+* With no base path set, every listener works at the root, on a subdomain, and under a prefix the reverse proxy strips. The console takes the prefix from `X-Forwarded-Prefix` (Traefik's StripPrefix sends it) or, when the proxy strips silently (Caddy `handle_path`, nginx `proxy_pass http://up/`), works it out in the browser; open it with the trailing slash (`/fluid-admin/`) or redirect to it. A proxy that keeps the prefix needs the base path.
+* In a container the console listens on every interface (`:9000`), on a host on `127.0.0.1:9000`: in a container loopback is unreachable for a reverse proxy, and nothing is published unless you publish it.
 * `webhook_tls`, `admin_tls`, `proxy_tls` serve HTTPS from certificate files (reloaded on renewal) or automatic ACME/Let's Encrypt certificates. `proxy_tls` turns the forward proxy into an `https://` proxy.
 * The HTTP/CONNECT forward proxy cannot go through an HTTP reverse proxy; expose it directly (firewalled), use `proxy_tls`, or TCP passthrough (nginx `stream`, Traefik TCP router).
 
 ## Configuration: the file provider
 
-`config.json` is read once at startup (created with defaults if missing). Everything else lives in `dynamic_dir`, is checked every `reload_interval`, and is written back by the console/API (atomic temp-file + rename). Every file is decoded strictly (unknown keys are errors) and carries a `$schema` for editor validation.
+`config.json` is read once at startup (created with defaults if missing). `FLUID_*` environment variables override it (see below). Everything else lives in `dynamic_dir`, is checked every `reload_interval`, and is written back by the console/API (atomic temp-file + rename). Every file is decoded strictly (unknown keys are errors) and carries a `$schema` for editor validation.
 
 ```
 config.json                     static: listeners, database, outbox, telemetry   (schema/config.schema.json)
@@ -134,6 +136,24 @@ dynamic/
 * A file that fails validation is reported (`fluid-agent check`, the Status page, `fluid_config_errors` metric) and **the previous good version keeps running**.
 * `admin.json` is never writable over the API, so a viewer token can never become an editor token. `PROXY_ADMIN_TOKEN` adds one extra editor token (`name: env`).
 * Rotate any token by editing the file — no restart.
+
+### Environment variables
+
+For platforms configured through the environment (Coolify, Kubernetes, Compose), these override `config.json`. Empty values are ignored; the Status page and the startup log list the ones in effect. The first-run `config.json` is written without them.
+
+| Variable | Overrides | Example |
+|---|---|---|
+| `FLUID_PROXY_ADDR` / `FLUID_WEBHOOK_ADDR` / `FLUID_ADMIN_ADDR` | `proxy_addr` / `webhook_addr` / `admin_addr` | `:9000` |
+| `FLUID_PROXY_BASE_PATH` / `FLUID_WEBHOOK_BASE_PATH` / `FLUID_ADMIN_BASE_PATH` | the `*_base_path` keys | `/fluid-admin` |
+| `FLUID_TRUSTED_PROXIES` | `trusted_proxies` (comma or space separated) | `10.0.1.0/24` |
+| `FLUID_DYNAMIC_DIR` | `dynamic_dir` | `/app/dynamic` |
+| `FLUID_DATABASE_PATH` | `database.path` | `/app/data/fluid-agent.db` |
+| `FLUID_RETENTION_DAYS` | `database.retention_days` | `30` |
+| `FLUID_LOG_LEVEL` | `database.log_level` | `warn` |
+| `FLUID_CAPTURE_PAYLOADS` | `database.capture_payloads` | `false` |
+| `PROXY_ADMIN_TOKEN` | adds an editor token (16+ characters) | |
+
+Behind Coolify's Traefik with paths, for example: `FLUID_PROXY_BASE_PATH=/fluid-proxy`, `FLUID_WEBHOOK_BASE_PATH=/fluid-webhook`, `FLUID_ADMIN_BASE_PATH=/fluid-admin`, `FLUID_TRUSTED_PROXIES=<the coolify network subnet>`.
 
 ## Access: who may call what
 

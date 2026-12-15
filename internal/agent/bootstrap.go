@@ -75,7 +75,7 @@ func bootstrap(cfgPath string, cfg *config.StaticConfig, cfgExisted, envAdminTok
 	// config.json
 	if !cfgExisted {
 		if mkdir(filepath.Dir(cfgPath), 0o750, "config directory") {
-			writeNew(cfgPath, "static config", defaultConfigFile(cfg), 0o640)
+			writeNew(cfgPath, "static config", defaultConfigFile(cfg.WithoutEnv()), 0o640)
 		}
 	}
 

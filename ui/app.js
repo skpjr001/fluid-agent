@@ -6,10 +6,17 @@
 
 const $app = document.getElementById("app");
 const MASK = "********";
-// External path prefix (e.g. "/fluid-admin"), filled in by the server.
+// External path prefix (e.g. "/fluid-admin"). The server fills it in when
+// it knows it (admin_base_path, X-Forwarded-Prefix). Otherwise a reverse
+// proxy may have stripped a prefix without saying so: the server tells us the
+// path it saw, and whatever the browser has in front of that is the prefix.
 const BASE = (() => {
-  const b = document.querySelector('meta[name="fluid-base"]')?.content || "";
-  return b.includes("{{") ? "" : b.replace(/\/$/, "");
+  const meta = (n) => { const v = document.querySelector(`meta[name="${n}"]`)?.content || ""; return v.includes("{{") ? "" : v; };
+  const b = meta("fluid-base");
+  if (b) return b.replace(/\/$/, "");
+  const seen = meta("fluid-path"), p = location.pathname;
+  if (seen && p !== seen && p.endsWith(seen)) return p.slice(0, p.length - seen.length).replace(/\/$/, "");
+  return "";
 })();
 // appPath is the route inside the app, without the base prefix.
 function appPath() {

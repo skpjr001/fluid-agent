@@ -139,27 +139,48 @@ func TestBasePathsWithAndWithoutStripping(t *testing.T) {
 	}
 }
 
-func TestForwardedPrefixOnlyFromTrustedProxy(t *testing.T) {
-	ta := newTestApp(t, func(c *config.StaticConfig) { c.TrustedProxies = []string{"127.0.0.1"} })
-	_, body := get(t, nil, ta.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": "/fa/"})
-	if !strings.Contains(body, `src="/fa/app.js"`) {
-		t.Fatalf("trusted prefix ignored:\n%s", body)
+func TestForwardedPrefix(t *testing.T) {
+	ta := newTestApp(t, nil) // no trusted proxies: the header only shapes this one response
+	r, body := get(t, nil, ta.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": "/fa/"})
+	if !strings.Contains(body, `src="/fa/app.js"`) || !strings.Contains(body, `content="/fa"`) {
+		t.Fatalf("prefix ignored:\n%s", body)
+	}
+	if r.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("index must not be cached: %q", r.Header.Get("Cache-Control"))
 	}
 	_, body = get(t, nil, ta.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": `/x"><script>alert(1)</script>`})
-	if strings.Contains(body, "<script>alert") || !strings.Contains(body, `src="/app.js"`) {
+	if strings.Contains(body, "<script>alert") || !strings.Contains(body, `src="./app.js"`) {
 		t.Fatalf("invalid prefix must be ignored:\n%s", body)
 	}
-
-	untrusted := newTestApp(t, nil)
-	_, body = get(t, nil, untrusted.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": "/fa"})
-	if !strings.Contains(body, `src="/app.js"`) {
-		t.Fatalf("prefix from an untrusted peer must be ignored:\n%s", body)
+	for _, bad := range []string{"https://evil.example", "//evil.example", "/a/../b", "fa"} {
+		if _, body = get(t, nil, ta.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": bad}); !strings.Contains(body, `src="./app.js"`) {
+			t.Fatalf("prefix %q must be ignored:\n%s", bad, body)
+		}
+	}
+	// admin_base_path wins over the header
+	fixed := newTestApp(t, func(c *config.StaticConfig) { c.AdminBasePath = "/console" })
+	if _, body = get(t, nil, fixed.admin.URL+"/", map[string]string{"X-Forwarded-Prefix": "/fa"}); !strings.Contains(body, `src="/console/app.js"`) {
+		t.Fatalf("admin_base_path must win:\n%s", body)
 	}
 }
 
-// reverseProxy emulates Traefik (strip=true, sets X-Forwarded-Prefix) or
-// nginx without a trailing-slash proxy_pass (strip=false).
-func reverseProxy(t *testing.T, backend, prefix string, strip bool) *httptest.Server {
+func TestRelativeRoot(t *testing.T) {
+	for in, want := range map[string]string{"/": ".", "": ".", "/logs": ".", "/logs/": "..", "/logs/1": "..", "/a/b/c": "../.."} {
+		if got := relativeRoot(in); got != want {
+			t.Errorf("relativeRoot(%q) = %q, want %q", in, got, want)
+		}
+	}
+	ta := newTestApp(t, nil)
+	_, body := get(t, nil, ta.admin.URL+"/webhooks/abc", nil)
+	if !strings.Contains(body, `src="../app.js"`) || !strings.Contains(body, `name="fluid-path" content="/webhooks/abc"`) {
+		t.Fatalf("deep route:\n%s", body)
+	}
+}
+
+// reverseProxy emulates Traefik StripPrefix (strip, announce: sets
+// X-Forwarded-Prefix), Caddy handle_path or nginx "proxy_pass http://up/"
+// (strip, silent) and nginx without a trailing-slash proxy_pass (no strip).
+func reverseProxy(t *testing.T, backend, prefix string, strip bool, silent ...bool) *httptest.Server {
 	t.Helper()
 	bu, _ := url.Parse(backend)
 	rp := &httputil.ReverseProxy{
@@ -171,7 +192,9 @@ func reverseProxy(t *testing.T, backend, prefix string, strip bool) *httptest.Se
 				if pr.Out.URL.Path == "" {
 					pr.Out.URL.Path = "/"
 				}
-				pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
+				if len(silent) == 0 || !silent[0] {
+					pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
+				}
 			}
 		},
 		FlushInterval: -1, // stream SSE
@@ -188,10 +211,14 @@ func TestBehindReverseProxies(t *testing.T) {
 		name      string
 		strip     bool
 		adminBase string
+		silent    bool   // strips without X-Forwarded-Prefix
+		asset     string // how index.html refers to app.js
 	}{
-		{"traefik StripPrefix + X-Forwarded-Prefix", true, ""},
-		{"traefik StripPrefix + admin_base_path", true, "/fluid-admin"},
-		{"nginx without stripping + admin_base_path", false, "/fluid-admin"},
+		{"traefik StripPrefix + X-Forwarded-Prefix", true, "", false, "/fluid-admin/app.js"},
+		{"traefik StripPrefix + admin_base_path", true, "/fluid-admin", false, "/fluid-admin/app.js"},
+		{"nginx without stripping + admin_base_path", false, "/fluid-admin", false, "/fluid-admin/app.js"},
+		{"caddy handle_path, nothing configured", true, "", true, "./app.js"},
+		{"caddy handle_path + admin_base_path", true, "/fluid-admin", true, "/fluid-admin/app.js"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -200,9 +227,9 @@ func TestBehindReverseProxies(t *testing.T) {
 				cfg.AdminBasePath = c.adminBase
 				cfg.WebhookBasePath = c.adminBase // reuse: "" or "/fluid-admin"
 			})
-			front := reverseProxy(t, ta.admin.URL, "/fluid-admin", c.strip)
+			front := reverseProxy(t, ta.admin.URL, "/fluid-admin", c.strip, c.silent)
 			r, body := get(t, nil, front.URL+"/fluid-admin/", nil)
-			if r.StatusCode != 200 || !strings.Contains(body, `src="/fluid-admin/app.js"`) {
+			if r.StatusCode != 200 || !strings.Contains(body, `src="`+c.asset+`"`) {
 				t.Fatalf("index: %d\n%s", r.StatusCode, body)
 			}
 			if r, _ := get(t, nil, front.URL+"/fluid-admin/app.js", nil); r.StatusCode != 200 {
@@ -230,7 +257,7 @@ func TestBehindReverseProxies(t *testing.T) {
 			// peer (like the nginx example), so a spoofed allowed IP is ignored.
 			tgt := newRecorder(200)
 			defer tgt.srv.Close()
-			hooks := reverseProxy(t, ta.inbound.URL, "/fluid-admin", c.strip)
+			hooks := reverseProxy(t, ta.inbound.URL, "/fluid-admin", c.strip, c.silent)
 			ta.writeJSON("webhooks/w.json", Webhook{Target: tgt.srv.URL, RouteOptions: RouteOptions{SourceCIDRs: []string{"52.66.0.0/16"}}})
 			if r, _ := post(t, hooks.URL+"/fluid-admin/hooks/w", "x", map[string]string{"X-Forwarded-For": "52.66.1.1"}); r.StatusCode != 403 {
 				t.Fatalf("spoofed allowed sender via proxy: %d", r.StatusCode)
@@ -478,5 +505,34 @@ func TestACMESetupWithoutNetwork(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("challenge with Host %q: %d", host, resp.StatusCode)
 		}
+	}
+}
+
+func TestUntrustedReverseProxyIsReported(t *testing.T) {
+	ta := newTestApp(t, nil)
+	if n := ta.untrusted.notes(); len(n) != 0 {
+		t.Fatalf("nothing seen yet: %v", n)
+	}
+	get(t, nil, ta.admin.URL+"/livez", nil) // no X-Forwarded-For: not a proxy
+	if n := ta.untrusted.notes(); len(n) != 0 {
+		t.Fatalf("plain request reported: %v", n)
+	}
+	for i := 0; i < 3; i++ {
+		get(t, nil, ta.admin.URL+"/livez", map[string]string{"X-Forwarded-For": "203.0.113.9"})
+		post(t, ta.inbound.URL+"/hooks/none", "x", map[string]string{"X-Forwarded-For": "203.0.113.9"})
+	}
+	n := ta.untrusted.notes()
+	if len(n) != 1 || !strings.Contains(n[0].Message, "127.0.0.1") || !strings.Contains(n[0].Message, "trusted_proxies") {
+		t.Fatalf("want one note for 127.0.0.1: %v", n)
+	}
+	_, body := ta.api("GET", "/api/status", viewerToken, nil)
+	if !strings.Contains(string(body), "is not in trusted_proxies") {
+		t.Fatalf("status lacks the note: %s", body)
+	}
+
+	trusted := newTestApp(t, func(c *config.StaticConfig) { c.TrustedProxies = []string{"127.0.0.1"} })
+	get(t, nil, trusted.admin.URL+"/livez", map[string]string{"X-Forwarded-For": "203.0.113.9"})
+	if n := trusted.untrusted.notes(); len(n) != 0 {
+		t.Fatalf("trusted proxy reported: %v", n)
 	}
 }

@@ -27,7 +27,7 @@ type StaticConfig struct {
 	Schema            string           `json:"$schema,omitempty"`
 	ProxyAddr         string           `json:"proxy_addr"`            // forward proxy (HTTP + CONNECT) and JSON /forward
 	WebhookAddr       string           `json:"webhook_addr"`          // public webhook + callback ingress
-	AdminAddr         string           `json:"admin_addr"`            // admin API + UI; keep on 127.0.0.1
+	AdminAddr         string           `json:"admin_addr"`            // admin API + UI; 127.0.0.1 on a host, all interfaces in a container
 	ProxyBasePath     string           `json:"proxy_base_path"`       // path prefix for /forward (e.g. "/relay")
 	WebhookBasePath   string           `json:"webhook_base_path"`     // path prefix for webhooks/ingest/health
 	AdminBasePath     string           `json:"admin_base_path"`       // path prefix for the UI and API
@@ -49,6 +49,7 @@ type StaticConfig struct {
 	Telemetry         telemetry.Config `json:"telemetry"`
 
 	Trusted []netip.Prefix `json:"-"` // parsed trusted_proxies
+	FromEnv []string       `json:"-"` // FLUID_* variables that overrode the file
 }
 
 type ForwardSettings struct {
@@ -105,7 +106,7 @@ func Default() *StaticConfig {
 	return &StaticConfig{
 		ProxyAddr:         ":8080",
 		WebhookAddr:       ":8081",
-		AdminAddr:         "127.0.0.1:9000",
+		AdminAddr:         defaultAdminAddr(),
 		DynamicDir:        "./dynamic",
 		ReloadInterval:    Duration(2 * time.Second),
 		MaxConns:          2000,
@@ -157,7 +158,13 @@ func Load(path string) (*StaticConfig, error) {
 		}
 		return nil, err
 	}
+	if err := c.ApplyEnv(os.Getenv); err != nil {
+		return nil, err
+	}
 	if err := c.Validate(); err != nil {
+		if len(c.FromEnv) > 0 {
+			return nil, fmt.Errorf("%s (with %s): %w", path, strings.Join(c.FromEnv, ", "), err)
+		}
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return c, nil

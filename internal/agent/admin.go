@@ -187,7 +187,8 @@ func (a *Admin) currentNotes() []DeployNote {
 			out = append(out, n)
 		}
 	}
-	return append(out, accessNotes(a.app.cfg, a.app.store.snap.Load(), a.app.env)...)
+	out = append(out, accessNotes(a.app.cfg, a.app.store.snap.Load(), a.app.env)...)
+	return append(out, a.app.untrusted.notes()...)
 }
 
 func (a *Admin) reload(w http.ResponseWriter, r *http.Request) {
