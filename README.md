@@ -45,7 +45,6 @@ sudo cat /var/lib/fluid-agent/dynamic/admin.json
 docker build -t fluid-agent .
 docker network create fluid
 mkdir -p fluid-agent && cp examples/config.docker.json fluid-agent/config.json
-sudo chown -R 65532:65532 fluid-agent              # the container's user
 docker run -d --name fluid-agent --network fluid -v "$PWD/fluid-agent:/app" fluid-agent
 ```
 
@@ -58,19 +57,21 @@ fluid-agent/
 └── dynamic/         proxy.json, access.json, admin.json, webhooks/, ingest/, profiles/
 ```
 
-Back it up, move it to another host or inspect it as one directory. Only `config.json` needs to exist beforehand; the rest is created on first start. A named volume works too (`-v fluid-agent:/app`), but then the agent writes its default `config.json`, whose console listens on the container's loopback only.
+Back it up, move it to another host or inspect it as one directory. Only `config.json` needs to exist beforehand; the rest is created on first start. The folder may belong to root, as platforms such as Coolify create it: the entrypoint starts as root, gives `data/` and `dynamic/` (and `/app` when `config.json` is missing) to uid 65532, and runs the agent as that user, never as root. Started with `--user` (or Kubernetes `runAsUser`), it skips that step, and the folder must already be writable by that user.
+
+**Coolify** (Dockerfile build pack): add one persistent storage mounted at `/app`, put your `config.json` in it (or let the agent write its defaults, whose console listens on loopback only), and keep the Dockerfile's health check; it probes all three listeners. A named volume works too (`-v fluid-agent:/app`), but then the agent writes its default `config.json`, whose console listens on the container's loopback only.
 
 No ports are published on the host: containers on the `fluid` network (your apps, a reverse proxy) reach the agent by name, `http://fluid-agent:8080` for the proxy, `:8081` for webhooks and `:9000` for the console (`config.docker.json` listens on every interface). Publish one with `-p` only if something outside Docker needs it.
 
-For the Traefik setup in [`compose.yml`](compose.yml): prepare `fluid-agent/` as above, `cp example.env .env` and set `PROXY_ADMIN_TOKEN`, set the host in `compose.yml`, then `docker compose up -d`. The folder must be writable by uid 65532 for console edits.
+For the Traefik setup in [`compose.yml`](compose.yml): prepare `fluid-agent/` as above, `cp example.env .env` and set `PROXY_ADMIN_TOKEN`, set the host in `compose.yml`, then `docker compose up -d`.
 
-**Upgrading from separate mounts** (`config.json`, `dynamic/` and a `fluid-data` volume): stop the container, then gather them into the folder: `mkdir -p fluid-agent/data && cp config.json fluid-agent/ && cp -a dynamic fluid-agent/ && docker run --rm -v fluid-data:/from -v "$PWD/fluid-agent/data:/to" alpine cp -a /from/. /to/ && sudo chown -R 65532:65532 fluid-agent`. Compose names the volume after the project, e.g. `fluid-agent_fluid-data` (`docker volume ls`).
+**Upgrading from separate mounts** (`config.json`, `dynamic/` and a `fluid-data` volume): stop the container, then gather them into the folder: `mkdir -p fluid-agent/data && cp config.json fluid-agent/ && cp -a dynamic fluid-agent/ && docker run --rm -v fluid-data:/from -v "$PWD/fluid-agent/data:/to" alpine cp -a /from/. /to/`. Compose names the volume after the project, e.g. `fluid-agent_fluid-data` (`docker volume ls`).
 
 **Then:** open the console through an SSH tunnel to the container's address: on the server, `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fluid-agent` prints it; from your machine, `ssh -L 9000:<container-ip>:9000 server`, then <http://localhost:9000> and sign in with the token from `admin.json`. Add proxy clients, allowed hosts, webhooks and ingest rules there, or copy the samples from [`examples/dynamic`](examples/dynamic) (replace every CHANGE-ME value) and run `fluid-agent check`.
 
 ### Debugging inside a container
 
-The image is Alpine with `sh` and `curl` (plus CA certificates and time-zone data); the agent runs as uid 65532. Open a shell, or probe each listener on the container's own loopback:
+The image is Alpine with `sh` and `curl` (plus CA certificates and time-zone data); the agent runs as uid 65532. `docker exec` runs as root unless you pass `-u 65532`. Open a shell, or probe each listener on the container's own loopback:
 
 ```bash
 docker exec -it fluid-agent sh
@@ -80,7 +81,7 @@ docker exec fluid-agent curl -fsS http://127.0.0.1:9000/healthz      # console/A
 docker exec fluid-agent curl -s -x http://ci:<CLIENT_TOKEN>@127.0.0.1:8080 https://api.razorpay.com/
 ```
 
-For the agent's own view, use `docker exec fluid-agent fluid-agent check -config /app/config.json`, `… healthcheck` and `… logs`.
+For the agent's own view, use `docker exec -u 65532 fluid-agent fluid-agent check -config /app/config.json`, `… healthcheck` and `… logs` (as the agent's user, so nothing it writes ends up owned by root; the entrypoint also fixes that on the next start).
 
 ### First start: what is created
 

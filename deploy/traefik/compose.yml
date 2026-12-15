@@ -24,7 +24,7 @@ services:
     build: ../..                      # repository root
     stop_grace_period: 30s            # longer than shutdown_timeout (15s)
     volumes:
-      - ./fluid-agent:/app            # config.json, data/, dynamic/ (owned by uid 65532)
+      - ./fluid-agent:/app            # config.json, data/, dynamic/ (given to uid 65532 on start)
     networks: [edge]
     labels:
       - traefik.enable=true

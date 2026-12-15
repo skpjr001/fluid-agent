@@ -25,7 +25,7 @@ Every layout below starts from an empty directory: the agent creates `config.jso
 | Host | run `fluid-agent` | `./config.json`, `./dynamic/…`, `./data/` |
 | systemd | `useradd fluid`, install the binary and unit | `/var/lib/fluid-agent/{config.json,dynamic/,data/}` (systemd's `StateDirectory` creates the parent) |
 | Container, no mounts / a named volume at `/app` | `docker run` | `/app/config.json`, `/app/dynamic/…`, `/app/data/` |
-| Container, one folder (recommended) | mount a host folder at `/app`, writable by uid 65532, with your `config.json` in it | `dynamic/…` and `data/` next to it |
+| Container, one folder (recommended) | mount a folder at `/app` with your `config.json` in it; it may belong to root (Coolify and others): the entrypoint gives `data/` and `dynamic/` to uid 65532 and runs the agent as that user | `dynamic/…` and `data/` next to it |
 | Container, separate bind mounts | a mounted *file* must exist on the host (otherwise Docker creates a directory, and the agent says so); a mounted *directory* must be writable by uid 65532 | missing files and sub-directories inside the mounts |
 
 If something cannot be created (read-only mount, wrong owner) it is logged as a warning and the agent runs on built-in defaults.

@@ -10,9 +10,9 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}   # optional tracing
     # One folder holds everything: config.json, data/ (SQLite: logs, events,
     # deliveries) and dynamic/ (proxy.json, admin.json, webhooks/ ...). Missing
-    # files and sub-directories are created on first start. Prepare it with:
+    # files and sub-directories are created on first start, owned by uid 65532
+    # (the entrypoint fixes ownership, then runs the agent as that user). Prepare:
     #   mkdir -p fluid-agent && cp examples/config.docker.json fluid-agent/config.json
-    #   sudo chown -R 65532:65532 fluid-agent
     volumes:
       - ./fluid-agent:/app
     # No ports are published on the host. Containers on the traefik network
