@@ -24,8 +24,9 @@ Every layout below starts from an empty directory: the agent creates `config.jso
 |---|---|---|
 | Host | run `fluid-agent` | `./config.json`, `./dynamic/…`, `./data/` |
 | systemd | `useradd fluid`, install the binary and unit | `/var/lib/fluid-agent/{config.json,dynamic/,data/}` (systemd's `StateDirectory` creates the parent) |
-| Container, no mounts / named volumes | `docker run` | `/app/config.json`, `/app/dynamic/…`, `/app/data/` |
-| Container, bind mounts | the mounted *file* must exist on the host (otherwise Docker creates a directory, and the agent says so); a mounted *directory* must be writable by uid 65532 | missing files and sub-directories inside the mounts |
+| Container, no mounts / a named volume at `/app` | `docker run` | `/app/config.json`, `/app/dynamic/…`, `/app/data/` |
+| Container, one folder (recommended) | mount a host folder at `/app`, writable by uid 65532, with your `config.json` in it | `dynamic/…` and `data/` next to it |
+| Container, separate bind mounts | a mounted *file* must exist on the host (otherwise Docker creates a directory, and the agent says so); a mounted *directory* must be writable by uid 65532 | missing files and sub-directories inside the mounts |
 
 If something cannot be created (read-only mount, wrong owner) it is logged as a warning and the agent runs on built-in defaults.
 
@@ -77,7 +78,7 @@ sudo bash install.sh --yes --networks proxy-net,apps                            
 1. **Checks** the OS and CPU (amd64/arm64), init system, memory, free disk where Docker keeps its data (stops when too low), package manager and internet access.
 2. **Installs what is missing**: curl, tar and CA certificates; Docker Engine and the Compose plugin from Docker's official repositories (apt/dnf/yum; Compose as a verified binary on Amazon Linux and SUSE). Without systemd it starts `dockerd` itself. Go is offered but not needed: the image is built from the checksum-verified release binary (or from git with `--source`).
 3. **Asks**, each with a safe default:
-   * storage: **Docker volumes** `fluid-agent-data` and `fluid-agent-dynamic` (default) or host directories, by default `/fluid/agent/data` and `/fluid/agent/dynamic`, created if missing and given to the container user (uid 65532, mode 0750, including files already inside) on every run;
+   * storage: **Docker volumes** `fluid-agent-data` and `fluid-agent-dynamic` (default) or one host folder, by default `/fluid/agent`, mounted at `/app` and holding `config.json`, `data/` and `dynamic/`; `data/` and `dynamic/` are created if missing and given to the container user (uid 65532, mode 0750, including files already inside) on every run. An earlier install's `/opt/fluid-agent/config.json` is moved into the folder on upgrade;
    * whether to publish the **proxy** (8080), the **webhook listener** (8081) and the **console** (9000) on the host, one by one, **default: not exposed**; for each one exposed, the bind address (`127.0.0.1` or `0.0.0.0`) and host port;
    * which client IPs may use the proxy and the console (`access.json`; webhook senders are set per route with `allowed_ips`);
    * which **additional Docker networks** to attach the container to (default: none), e.g. your reverse proxy's or your applications' network. Containers on them reach the agent by name (`http://fluid-agent:8081`, `:8080`, `:9000`) without publishing ports. The networks must exist (interactively, the installer offers to create a missing one); they are declared `external`, so `--uninstall` never removes them. The project's own network is always kept, so published ports keep working. A reverse proxy reaching the agent this way connects from that network's address: list it in `trusted_proxies` so the real client address is checked.

@@ -20,7 +20,7 @@ No setup is needed: on first start the agent creates every directory and config 
 curl -fsSL https://raw.githubusercontent.com/skpjr001/fluid-agent/main/deploy/install.sh | sudo bash
 ```
 
-It asks whether to expose the proxy, the webhook listener and the console on the host, each separately and **not exposed by default**, where to keep data (Docker volumes by default, or host directories under `/fluid/agent`), which client IPs may use the proxy and console, and which additional Docker networks to join (so a reverse proxy or your applications in containers reach it by name). See [deploy/README.md](deploy/README.md#installer-for-a-linux-vm).
+It asks whether to expose the proxy, the webhook listener and the console on the host, each separately and **not exposed by default**, where to keep data (Docker volumes by default, or one host folder, `/fluid/agent`, holding `config.json`, `data/` and `dynamic/`), which client IPs may use the proxy and console, and which additional Docker networks to join (so a reverse proxy or your applications in containers reach it by name). See [deploy/README.md](deploy/README.md#installer-for-a-linux-vm).
 
 **On a host**
 
@@ -44,13 +44,27 @@ sudo cat /var/lib/fluid-agent/dynamic/admin.json
 ```bash
 docker build -t fluid-agent .
 docker network create fluid
-docker run -d --name fluid-agent --network fluid \
-  -v "$PWD/examples/config.docker.json:/app/config.json:ro" -v fluid-data:/app/data fluid-agent
+mkdir -p fluid-agent && cp examples/config.docker.json fluid-agent/config.json
+sudo chown -R 65532:65532 fluid-agent              # the container's user
+docker run -d --name fluid-agent --network fluid -v "$PWD/fluid-agent:/app" fluid-agent
 ```
 
-No ports are published on the host: containers on the `fluid` network (your apps, a reverse proxy) reach the agent by name, `http://fluid-agent:8080` for the proxy, `:8081` for webhooks and `:9000` for the console (`config.docker.json` listens on every interface; without it the console stays on the container's loopback). Publish one with `-p` only if something outside Docker needs it.
+Everything the agent keeps lives in that one folder, mounted at `/app`:
 
-With no mounts the agent creates `/app/config.json` and `/app/dynamic/`. For the Traefik setup in [`compose.yml`](compose.yml): `cp examples/config.docker.json config.json`, `cp example.env .env` and set `PROXY_ADMIN_TOKEN`, set the host in `compose.yml`, then `docker compose up -d`. A bind-mounted file must exist on the host first (Docker would otherwise create a directory in its place, and the agent says so); a bind-mounted directory must be writable by uid 65532 for console edits.
+```text
+fluid-agent/
+├── config.json      static settings
+├── data/            SQLite database (logs, events, deliveries); acme/ certificate cache
+└── dynamic/         proxy.json, access.json, admin.json, webhooks/, ingest/, profiles/
+```
+
+Back it up, move it to another host or inspect it as one directory. Only `config.json` needs to exist beforehand; the rest is created on first start. A named volume works too (`-v fluid-agent:/app`), but then the agent writes its default `config.json`, whose console listens on the container's loopback only.
+
+No ports are published on the host: containers on the `fluid` network (your apps, a reverse proxy) reach the agent by name, `http://fluid-agent:8080` for the proxy, `:8081` for webhooks and `:9000` for the console (`config.docker.json` listens on every interface). Publish one with `-p` only if something outside Docker needs it.
+
+For the Traefik setup in [`compose.yml`](compose.yml): prepare `fluid-agent/` as above, `cp example.env .env` and set `PROXY_ADMIN_TOKEN`, set the host in `compose.yml`, then `docker compose up -d`. The folder must be writable by uid 65532 for console edits.
+
+**Upgrading from separate mounts** (`config.json`, `dynamic/` and a `fluid-data` volume): stop the container, then gather them into the folder: `mkdir -p fluid-agent/data && cp config.json fluid-agent/ && cp -a dynamic fluid-agent/ && docker run --rm -v fluid-data:/from -v "$PWD/fluid-agent/data:/to" alpine cp -a /from/. /to/ && sudo chown -R 65532:65532 fluid-agent`. Compose names the volume after the project, e.g. `fluid-agent_fluid-data` (`docker volume ls`).
 
 **Then:** open the console through an SSH tunnel to the container's address: on the server, `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fluid-agent` prints it; from your machine, `ssh -L 9000:<container-ip>:9000 server`, then <http://localhost:9000> and sign in with the token from `admin.json`. Add proxy clients, allowed hosts, webhooks and ingest rules there, or copy the samples from [`examples/dynamic`](examples/dynamic) (replace every CHANGE-ME value) and run `fluid-agent check`.
 

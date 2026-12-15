@@ -23,7 +23,8 @@ COPY --from=build --chown=65532:65532 /out/app /app
 WORKDIR /app
 USER 65532:65532
 EXPOSE 8080 8081 9000
-VOLUME ["/app/data"]
+# /app is the one folder to mount: config.json, data/ (SQLite), dynamic/.
+VOLUME ["/app"]
 STOPSIGNAL SIGTERM
 # Probes /livez on the proxy, webhook and admin listeners, with the ports,
 # base paths and TLS from config.json. By hand:

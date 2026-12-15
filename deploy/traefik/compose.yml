@@ -2,7 +2,7 @@
 #   https://hooks.example.com/...        -> webhooks + ingest (subdomain)
 #   https://example.com/console/...      -> console (path, StripPrefix; the agent reads X-Forwarded-Prefix)
 #   example.com:8080 (TCP)               -> forward proxy (CONNECT needs TCP passthrough)
-# fluid-agent config.json: "admin_addr": ":9000", "trusted_proxies": ["172.30.0.0/24"]
+# fluid-agent/config.json: "admin_addr": ":9000", "trusted_proxies": ["172.30.0.0/24"]
 services:
   traefik:
     image: docker.io/library/traefik:latest
@@ -24,9 +24,7 @@ services:
     build: ../..                      # repository root
     stop_grace_period: 30s            # longer than shutdown_timeout (15s)
     volumes:
-      - ./config.json:/app/config.json:ro
-      - ./dynamic:/app/dynamic
-      - data:/app/data
+      - ./fluid-agent:/app            # config.json, data/, dynamic/ (owned by uid 65532)
     networks: [edge]
     labels:
       - traefik.enable=true
@@ -53,7 +51,7 @@ services:
       - traefik.tcp.routers.fwd.middlewares=fwd-ip
       - traefik.tcp.services.fwd.loadbalancer.server.port=8080
 
-volumes: { acme: {}, data: {} }
+volumes: { acme: {} }
 networks:
   edge:
     ipam: { config: [{ subnet: 172.30.0.0/24 }] }

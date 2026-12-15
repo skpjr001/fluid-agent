@@ -8,15 +8,13 @@ services:
     environment:
       PROXY_ADMIN_TOKEN: ${PROXY_ADMIN_TOKEN:?set in .env}   # bootstrap editor token (cp example.env .env)
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}   # optional tracing
-    # Without these mounts the agent creates /app/config.json and /app/dynamic
-    # (proxy.json, admin.json with a generated token, webhooks/ ingest/ profiles/)
-    # itself on first start. A bind-mounted file must exist on the host first,
-    # or Docker creates a directory in its place; a bind-mounted directory must
-    # be writable by uid 65532 for console/API edits (sudo chown 65532 dynamic).
+    # One folder holds everything: config.json, data/ (SQLite: logs, events,
+    # deliveries) and dynamic/ (proxy.json, admin.json, webhooks/ ...). Missing
+    # files and sub-directories are created on first start. Prepare it with:
+    #   mkdir -p fluid-agent && cp examples/config.docker.json fluid-agent/config.json
+    #   sudo chown -R 65532:65532 fluid-agent
     volumes:
-      - ./config.json:/app/config.json:ro   # cp examples/config.docker.json config.json
-      - ./dynamic:/app/dynamic              # missing files and sub-directories are created
-      - fluid-data:/app/data                # SQLite: logs, events, deliveries
+      - ./fluid-agent:/app
     # No ports are published on the host. Containers on the traefik network
     # reach the agent by name: http://fluid-agent:8080 (forward proxy, /relay,
     # /forward), :8081 (webhooks, via Traefik below), :9000 (console + API).
@@ -30,9 +28,6 @@ services:
       - traefik.http.routers.hooks.entrypoints=websecure
       - traefik.http.routers.hooks.tls.certresolver=le
       - traefik.http.services.hooks.loadbalancer.server.port=8081
-
-volumes:
-  fluid-data:
 
 networks:
   traefik:
