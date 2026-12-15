@@ -502,5 +502,24 @@ export const T = {
     tokensStay: "Tokens stay on this device",
     tokensText:
       "Each agent's admin token is kept in this app's storage, in plain text. Prefer viewer tokens where you only watch, and rotate a token in the agent's admin.json if the device is lost.",
+    // fleet summary
+    heroHealthy: "All agents healthy",
+    heroChecking: "Checking agents…",
+    heroDown: (n: number) => (n === 1 ? "1 agent unreachable" : `${n} agents unreachable`),
+    heroAttention: (n: number) => (n === 1 ? "1 agent needs attention" : `${n} agents need attention`),
+    updated: (ago: string) => `Updated ${ago}`,
+    // agent page
+    open: "Open",
+    pending: "Pending",
+    deadShort: "Dead",
+    webhooksStat: "Webhooks",
+    clientsStat: "Clients",
+    // activity
+    all: "All",
+    errors: "Errors",
+    warningsOnly: "Warnings",
+    today: "Today",
+    yesterday: "Yesterday",
+    noMatch: "Nothing at this level in the last 24 hours.",
   },
 };

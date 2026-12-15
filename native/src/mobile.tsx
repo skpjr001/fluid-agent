@@ -8,6 +8,25 @@ import logo from "../assets/logo.svg";
 import tabActivity from "../assets/tab-activity.svg";
 import tabAgents from "../assets/tab-agents.svg";
 import tabSettings from "../assets/tab-settings.svg";
+import alertIcon from "../assets/icons/alert.svg";
+import icCheck from "../assets/icons/check.svg";
+import chevron from "../assets/icons/chevron.svg";
+import clock from "../assets/icons/clock.svg";
+import cross from "../assets/icons/cross.svg";
+import icAccess from "../assets/icons/access.svg";
+import icDeliveries from "../assets/icons/deliveries.svg";
+import icEvents from "../assets/icons/events.svg";
+import icIngest from "../assets/icons/ingest.svg";
+import icLink from "../assets/icons/link.svg";
+import icLogs from "../assets/icons/logs.svg";
+import icOpen from "../assets/icons/open.svg";
+import icOverview from "../assets/icons/overview.svg";
+import icProfiles from "../assets/icons/profiles.svg";
+import icProxy from "../assets/icons/proxy.svg";
+import icShare from "../assets/icons/share.svg";
+import icSystem from "../assets/icons/system.svg";
+import icWebhooks from "../assets/icons/webhooks.svg";
+import plus from "../assets/icons/plus.svg";
 import { type Agent, api, type LogRow } from "./api";
 import { ACTIVITY_MAX, ACTIVITY_PER_AGENT, ACTIVITY_SINCE, T } from "./constants";
 import { loader, reloadAll } from "./load";
@@ -20,7 +39,7 @@ import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
 import { agentById, agents, appearance, check, checkAll, editing, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
 import { agentActions } from "./actions";
-import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, levelTone, openLink, plural, Segmented, share, canShare, refreshShare, statusTone, type Tone } from "./ui";
+import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, openLink, Segmented, share, canShare, refreshShare, type Tone } from "./ui";
 import { rowActions } from "./screens/Logs";
 
 /** The root pages' header title: the logo and the app's name. */
@@ -53,12 +72,10 @@ function HeaderTitle(props: { title: string; subtitle?: string; dot?: "unknown" 
 }
 
 /** A round, filled header button (the page's main action). */
-function HeaderAction(props: { label: string; glyph: string; onPress: () => void; testID?: string }) {
+function HeaderAction(props: { label: string; onPress: () => void; testID?: string }) {
   return (
     <View role="button" accessibilityLabel={props.label} testID={props.testID} onPress={props.onPress} hitSlop={10} class="h-9 w-9 items-center justify-center rounded-full bg-primary active:bg-primary/80">
-      <Text class="text-[22px] font-medium text-primary-foreground" style={{ marginTop: -2 }}>
-        {props.glyph}
-      </Text>
+      <Icon src={plus} color="primary-foreground" size={20} />
     </View>
   );
 }
@@ -97,25 +114,46 @@ function Page(props: { onRefresh: () => Promise<unknown>; children?: JSX.Element
   );
 }
 
+/** A small caps label over a group of rows. */
+function Caption(props: { text: string; right?: JSX.Element }) {
+  return (
+    <View class="flex-row items-center px-4">
+      <Text class="flex-1 text-[13px] font-semibold uppercase text-muted-foreground">{props.text}</Text>
+      {props.right}
+    </View>
+  );
+}
+
 /** A group of rows under a small caps label, on a rounded surface. */
 function Group(props: { title?: string; children?: JSX.Element; footer?: string }) {
   return (
     <View class="gap-2">
-      {props.title ? <Text class="px-4 text-[13px] font-semibold uppercase text-muted-foreground">{props.title}</Text> : null}
+      {props.title ? <Caption text={props.title} /> : null}
       <View class="gap-px overflow-hidden rounded-2xl bg-border">{props.children}</View>
       {props.footer ? <Text class="px-4 text-[13px] text-muted-foreground">{props.footer}</Text> : null}
     </View>
   );
 }
 
-/** A tappable row: a leading view, a title and a line under it, a value or
- * badge, and a chevron. */
-function Row(props: { title: string; detail?: string; leading?: JSX.Element; value?: string; badge?: { text: string; tone: Tone }; onPress: () => void; testID?: string }) {
+/** A line icon tinted with a theme colour. */
+type Ink = Parameters<typeof token>[0];
+
+function Icon(props: { src: typeof chevron; color: Ink; size?: number }) {
+  const n = props.size ?? 20;
+  return <Image src={props.src} accessibilityLabel="" style={{ width: n, height: n, tintColor: String(token(props.color)) }} />;
+}
+
+/** A row's trailing chevron. */
+const Chevron = () => <Icon src={chevron} color="muted-foreground" size={18} />;
+
+/** A tappable row: a leading view, a title, a line and a caption under it,
+ * a value or badge, and a chevron. */
+function Row(props: { title: string; detail?: string; caption?: string; leading?: JSX.Element; value?: string; badge?: { text: string; tone: Tone }; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" testID={props.testID} accessibilityLabel={props.title} onPress={props.onPress} class="min-h-[52px] flex-row items-center gap-3 bg-card px-4 py-2.5 active:bg-secondary">
+    <View role="button" testID={props.testID} accessibilityLabel={props.title} onPress={props.onPress} class="min-h-[56px] flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
       {props.leading}
       <View class="flex-1 gap-0.5">
-        <Text class="text-[16px] text-card-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-[16px] font-medium text-card-foreground" style={{ numberOfLines: 1 }}>
           {props.title}
         </Text>
         {props.detail ? (
@@ -123,25 +161,55 @@ function Row(props: { title: string; detail?: string; leading?: JSX.Element; val
             {props.detail}
           </Text>
         ) : null}
+        {props.caption ? (
+          <Text class="text-xs text-muted-foreground/80" style={{ numberOfLines: 1 }}>
+            {props.caption}
+          </Text>
+        ) : null}
       </View>
       {props.badge ? <Badge text={props.badge.text} tone={props.badge.tone} /> : null}
       {props.value ? <Text class="text-[15px] text-muted-foreground">{props.value}</Text> : null}
-      <Text class="text-xl text-muted-foreground/50">›</Text>
+      <Chevron />
     </View>
   );
 }
 
-/** A section's initial on a tinted tile: a quiet leading mark for its row. */
-function Tile(props: { text: string; tone?: "blue" | "green" | "purple" | "gray" }) {
-  const t = props.tone ?? "blue";
-  const box = { blue: "bg-info", green: "bg-success", purple: "bg-[#f3f0ff] dark:bg-[#352c63]", gray: "bg-secondary" }[t];
-  const txt = { blue: "text-info-foreground", green: "text-success-foreground", purple: "text-[#5e4db2] dark:text-[#b8acf6]", gray: "text-muted-foreground" }[t];
+// ---------------------------------------------------------------- status
+
+/** How an agent is doing, in one word: drives colour, glyph and order. */
+type Condition = "ok" | "attention" | "down" | "checking";
+
+const condition = (a: Agent): Condition => {
+  const h = healthOf(a.id);
+  if (h.state === "down") return "down";
+  if (h.state !== "up") return "checking";
+  const st = h.status;
+  return st && (st.deliveries.dead || Object.keys(st.config.errors).length) ? "attention" : "ok";
+};
+
+/** Problems first, then by name. */
+const RANK: Record<Condition, number> = { down: 0, attention: 1, checking: 2, ok: 3 };
+const byCondition = (list: Agent[]) => [...list].sort((x, y) => RANK[condition(x)] - RANK[condition(y)] || x.name.localeCompare(y.name));
+
+const LOOK: Record<Condition, { glyph: typeof chevron; box: string; ink: Ink; label: string }> = {
+  ok: { glyph: icCheck, box: "bg-success", ink: "success-foreground", label: "healthy" },
+  attention: { glyph: alertIcon, box: "bg-warning", ink: "warning-foreground", label: "needs attention" },
+  down: { glyph: cross, box: "bg-danger", ink: "danger-foreground", label: "unreachable" },
+  checking: { glyph: clock, box: "bg-secondary", ink: "muted-foreground", label: "checking" },
+};
+
+/** A state as a shape in a tinted circle, so it reads without colour too. */
+function StatusIcon(props: { condition: Condition; size?: number }) {
+  const n = props.size ?? 32;
+  const l = () => LOOK[props.condition];
   return (
-    <View class={`h-8 w-8 items-center justify-center rounded-lg ${box}`}>
-      <Text class={`text-sm font-bold ${txt}`}>{props.text}</Text>
+    <View accessibilityLabel={l().label} class={`items-center justify-center rounded-full ${l().box}`} style={{ width: n, height: n }}>
+      <Icon src={l().glyph} color={l().ink} size={Math.round(n * 0.55)} />
     </View>
   );
 }
+
+const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 // ---------------------------------------------------------------- agents
 
@@ -155,26 +223,27 @@ function AgentsPage() {
       title={T.mobile.tabs.agents}
       {...headerLook}
       headerTitle={<BrandTitle />}
-      headerRight={<HeaderAction label={T.mobile.addAgent} glyph="+" testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}
+      headerRight={<HeaderAction label={T.mobile.addAgent} testID="fleet-add" onPress={() => editing.set({ mode: "add" })} />}
     >
       <Page onRefresh={checkAll} testID="agents-page">
         <If
           when={list().length > 0}
           else={
-            <View class="items-center gap-4 rounded-2xl bg-card px-6 py-10">
-              <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 64, height: 64 }} />
+            <View class="items-center gap-4 rounded-3xl bg-card px-6 py-10">
+              <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
               <Text class="text-center text-[15px] text-muted-foreground">{T.mobile.emptyAgents}</Text>
               <Btn label={T.mobile.addAgent} variant="primary" onPress={() => editing.set({ mode: "add" })} />
             </View>
           }
         >
+          <FleetHero />
           <View class="flex-row gap-3">
             <Tally label={T.mobile.reachable} value={`${up()} / ${list().length}`} tone={up() === list().length ? "ok" : "bad"} />
             <Tally label={T.mobile.dead} value={String(dead())} tone={dead() ? "bad" : "muted"} />
             <Tally label={T.mobile.configErrors} value={String(cfgErrors())} tone={cfgErrors() ? "warn" : "muted"} />
           </View>
           <Group title={T.mobile.agents(list().length)}>
-            {list().map((a) => (
+            {byCondition(list()).map((a) => (
               <AgentRow agent={a} />
             ))}
           </Group>
@@ -184,11 +253,44 @@ function AgentsPage() {
   );
 }
 
+/** The answer to "is anything wrong?" before anything else, and how fresh it is. */
+function FleetHero() {
+  const counts = () => {
+    const c = { ok: 0, attention: 0, down: 0, checking: 0 };
+    for (const a of agents()) c[condition(a)]++;
+    return c;
+  };
+  const overall = (): Condition => {
+    const c = counts();
+    return c.down ? "down" : c.attention ? "attention" : c.checking ? "checking" : "ok";
+  };
+  const title = () => {
+    const c = counts();
+    return c.down ? T.mobile.heroDown(c.down) : c.attention ? T.mobile.heroAttention(c.attention) : c.checking ? T.mobile.heroChecking : T.mobile.heroHealthy;
+  };
+  const last = () => Math.max(0, ...agents().map((a) => healthOf(a.id).checkedAt ?? 0));
+  const tint = () => ({ ok: "bg-success", attention: "bg-warning", down: "bg-danger", checking: "bg-card" })[overall()];
+  const ink = () => ({ ok: "text-success-foreground", attention: "text-warning-foreground", down: "text-danger-foreground", checking: "text-card-foreground" })[overall()];
+  return (
+    <View testID="fleet-hero" class={`flex-row items-center gap-4 rounded-3xl px-5 py-5 ${tint()}`}>
+      <View class="h-14 w-14 items-center justify-center rounded-full bg-card">
+        <Icon src={LOOK[overall()].glyph} color={LOOK[overall()].ink} size={30} />
+      </View>
+      <View class="flex-1 gap-1">
+        <Text class={`text-[20px] font-bold ${ink()}`} style={{ numberOfLines: 2 }}>
+          {title()}
+        </Text>
+        <Text class={`text-[13px] ${ink()} opacity-80`}>{last() ? T.mobile.updated(fmtAgo(last())) : T.app.loading}</Text>
+      </View>
+    </View>
+  );
+}
+
 function Tally(props: { label: string; value: string; tone: Tone }) {
   const color = { ok: "text-success-foreground", bad: "text-danger-foreground", warn: "text-warning-foreground", info: "text-info-foreground", muted: "text-card-foreground" }[props.tone];
   return (
     <View class="flex-1 gap-0.5 rounded-2xl bg-card px-3.5 py-3">
-      <Text class={`text-[22px] font-semibold ${color}`}>{props.value}</Text>
+      <Text class={`text-[22px] font-bold ${color}`}>{props.value}</Text>
       <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
@@ -200,7 +302,7 @@ function AgentRow(props: { agent: Agent }) {
   const a = props.agent;
   const h = () => healthOf(a.id);
   const detail = () =>
-    h().state === "down" ? (h().error ?? T.health.unreachable) : h().status ? T.mobile.agentDetail(h().status!.version, fmtUptime(h().status!.uptime_sec)) : a.url;
+    h().state === "down" ? (h().error ?? T.health.unreachable) : h().status ? T.mobile.agentDetail(h().status!.version, fmtUptime(h().status!.uptime_sec)) : T.health.checking;
   const badge = (): { text: string; tone: Tone } | undefined => {
     const s = h().status;
     if (h().state === "down") return { text: T.mobile.down, tone: "bad" };
@@ -210,32 +312,49 @@ function AgentRow(props: { agent: Agent }) {
   };
   return (
     <Actions title={a.name} actions={agentActions(a)}>
-    <Row
-      testID={`nav-agent-${a.name}`}
-      title={a.name}
-      detail={detail()}
-      leading={<Dot state={h().state} />}
-      badge={badge()}
-      onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
-    />
+      <Row
+        testID={`nav-agent-${a.name}`}
+        title={a.name}
+        detail={detail()}
+        caption={hostOf(a.url)}
+        leading={<StatusIcon condition={condition(a)} />}
+        badge={badge()}
+        onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
+      />
     </Actions>
   );
 }
 
 // ---------------------------------------------------------------- one agent
 
-const TILE: Record<Section, { text: string; tone: "blue" | "green" | "purple" | "gray" }> = {
-  overview: { text: "O", tone: "blue" },
-  events: { text: "E", tone: "blue" },
-  deliveries: { text: "D", tone: "blue" },
-  logs: { text: "L", tone: "blue" },
-  webhooks: { text: "W", tone: "purple" },
-  ingest: { text: "I", tone: "purple" },
-  profiles: { text: "F", tone: "purple" },
-  proxy: { text: "P", tone: "purple" },
-  access: { text: "A", tone: "purple" },
-  system: { text: "S", tone: "gray" },
+const SECTION_ICON: Record<Section, typeof chevron> = {
+  overview: icOverview,
+  events: icEvents,
+  deliveries: icDeliveries,
+  logs: icLogs,
+  webhooks: icWebhooks,
+  ingest: icIngest,
+  profiles: icProfiles,
+  proxy: icProxy,
+  access: icAccess,
+  system: icSystem,
 };
+
+/** A group's colour for its sections' icons: monitor blue, configure violet, system grey. */
+const GROUP_TILE: Record<string, { box: string; ink: Ink }> = {
+  monitor: { box: "bg-info", ink: "info-foreground" },
+  configure: { box: "bg-[#f3f0ff] dark:bg-[#352c63]", ink: "primary" },
+  system: { box: "bg-secondary", ink: "muted-foreground" },
+};
+
+function Tile(props: { section: Section; group: string }) {
+  const t = GROUP_TILE[props.group] ?? GROUP_TILE.system;
+  return (
+    <View class={`h-9 w-9 items-center justify-center rounded-xl ${t.box}`}>
+      <Icon src={SECTION_ICON[props.section]} color={t.ink} size={19} />
+    </View>
+  );
+}
 
 function AgentPage(props: { id: string }) {
   refreshShare();
@@ -259,7 +378,9 @@ function AgentPage(props: { id: string }) {
     if (k === "system" && Object.keys(st.config.errors).length) return { text: T.mobile.errorsBadge(Object.keys(st.config.errors).length), tone: "bad" };
     return undefined;
   };
+  const open = (section: Section) => go({ kind: "agent", id: props.id, section });
   const groups = Object.keys(T.groups) as (keyof typeof T.groups)[];
+  const cond = (): Condition => (a() ? condition(a()!) : "checking");
   return (
     <NavPage
       title={a()?.name ?? T.mobile.agent}
@@ -278,34 +399,42 @@ function AgentPage(props: { id: string }) {
       }
     >
       <Page onRefresh={() => (a() ? check(a()!) : Promise.resolve())}>
-        <View class="gap-3 rounded-2xl bg-card p-4">
-          <View class="flex-row items-center gap-2.5">
-            <Dot state={h().state} />
-            <Text class="flex-1 text-[17px] font-semibold text-card-foreground">
-              {h().state === "up" ? T.health.up : h().state === "down" ? T.health.down : T.health.checking}
-            </Text>
+        <View class="gap-4 rounded-3xl bg-card p-4">
+          <View class="flex-row items-center gap-3">
+            <StatusIcon condition={cond()} size={44} />
+            <View class="flex-1 gap-0.5">
+              <Text class="text-[19px] font-bold text-card-foreground">
+                {h().state === "up" ? T.health.up : h().state === "down" ? T.health.down : T.health.checking}
+              </Text>
+              <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {a() ? hostOf(a()!.url) : ""}
+              </Text>
+            </View>
             {h().role ? <Badge text={h().role!} tone={h().role === "editor" ? "info" : "muted"} /> : null}
           </View>
-          <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {a()?.url ?? ""}
-          </Text>
-          <If when={a()}>
-            <View class="flex-row flex-wrap gap-2">
-              <Pill label={T.common.copyUrl} testID="agent-copy-url" onPress={() => void copy(a()!.url, T.agentMenu.url)} />
-              <Pill label={T.common.openInBrowser} testID="agent-open" onPress={() => void openLink(a()!.url)} />
-              <If when={canShare()}>
-                <Pill label={T.common.shareShort} testID="agent-share" onPress={() => void share({ title: a()!.name, text: `${a()!.name}: ${a()!.url}` })} />
-              </If>
-            </View>
-          </If>
           <If when={h().state === "down"}>
             <ErrorBox text={h().error ?? T.health.unreachable} />
           </If>
           <If when={s()}>
+            <View class="flex-row gap-2">
+              <Stat label={T.mobile.pending} value={s()?.deliveries.pending ?? 0} testID="stat-pending" onPress={() => open("deliveries")} />
+              <Stat label={T.mobile.deadShort} value={s()?.deliveries.dead ?? 0} tone={s()?.deliveries.dead ? "bad" : undefined} testID="stat-dead" onPress={() => open("deliveries")} />
+              <Stat label={T.mobile.webhooksStat} value={s()?.config.webhooks ?? 0} testID="stat-webhooks" onPress={() => open("webhooks")} />
+              <Stat label={T.mobile.clientsStat} value={s()?.config.clients ?? 0} testID="stat-clients" onPress={() => open("proxy")} />
+            </View>
             <View class="flex-row border-t border-border pt-3">
               <Fact label={T.mobile.version} value={s()?.version ?? ""} />
               <Fact label={T.mobile.uptime} value={fmtUptime(s()?.uptime_sec)} />
               <Fact label={T.mobile.checked} value={fmtAgo(h().checkedAt)} />
+            </View>
+          </If>
+          <If when={a()}>
+            <View class="flex-row gap-2">
+              <ActionButton icon={icLink} label={T.common.copyUrl} testID="agent-copy-url" onPress={() => void copy(a()!.url, T.agentMenu.url)} />
+              <ActionButton icon={icOpen} label={T.mobile.open} testID="agent-open" onPress={() => void openLink(a()!.url)} />
+              <If when={canShare()}>
+                <ActionButton icon={icShare} label={T.common.shareShort} testID="agent-share" onPress={() => void share({ title: a()!.name, text: `${a()!.name}: ${a()!.url}` })} />
+              </If>
             </View>
           </If>
         </View>
@@ -315,10 +444,10 @@ function AgentPage(props: { id: string }) {
               <Row
                 testID={`nav-${x.key}`}
                 title={x.label}
-                leading={<Tile text={TILE[x.key].text} tone={TILE[x.key].tone} />}
+                leading={<Tile section={x.key} group={g} />}
                 value={value(x.key)}
                 badge={badge(x.key)}
-                onPress={() => go({ kind: "agent", id: props.id, section: x.key })}
+                onPress={() => open(x.key)}
               />
             ))}
           </Group>
@@ -328,11 +457,26 @@ function AgentPage(props: { id: string }) {
   );
 }
 
-/** A small rounded action under a card's text. */
-function Pill(props: { label: string; onPress: () => void; testID?: string }) {
+/** A number worth a glance, a tap away from its section. */
+function Stat(props: { label: string; value: number; tone?: "bad"; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" testID={props.testID} onPress={props.onPress} hitSlop={4} class="h-8 items-center justify-center rounded-full bg-secondary px-3 active:bg-accent">
-      <Text class="text-[13px] font-medium text-primary">{props.label}</Text>
+    <View role="button" testID={props.testID} accessibilityLabel={`${props.label}: ${props.value}`} onPress={props.onPress} class={`flex-1 gap-0.5 rounded-2xl px-2.5 py-2.5 ${props.tone === "bad" ? "bg-danger active:bg-danger/80" : "bg-muted active:bg-secondary"}`}>
+      <Text class={`text-[20px] font-bold ${props.tone === "bad" ? "text-danger-foreground" : "text-card-foreground"}`}>{String(props.value)}</Text>
+      <Text class={`text-[11px] font-medium ${props.tone === "bad" ? "text-danger-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
+    </View>
+  );
+}
+
+/** An icon over a label: one of the agent's actions. */
+function ActionButton(props: { icon: typeof chevron; label: string; onPress: () => void; testID?: string }) {
+  return (
+    <View role="button" testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-16 flex-1 items-center justify-center gap-1 rounded-2xl bg-secondary active:bg-accent">
+      <Icon src={props.icon} color="primary" size={20} />
+      <Text class="text-[12px] font-semibold text-primary" style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
     </View>
   );
 }
@@ -387,7 +531,7 @@ function SectionPage(props: { id: string; section: Section }) {
 
 // ---------------------------------------------------------------- activity
 
-type Problem = { agent: Agent; title: string; detail: string; tone: Tone; section: Section };
+type Problem = { agent: Agent; title: string; detail: string; condition: Condition; section: Section };
 
 /** What needs attention across the agents: down, dead deliveries, config errors. */
 const problems = (): Problem[] =>
@@ -395,22 +539,66 @@ const problems = (): Problem[] =>
     const h = healthOf(a.id);
     const st = h.status;
     const out: Problem[] = [];
-    if (h.state === "down") out.push({ agent: a, title: T.mobile.isDown(a.name), detail: h.error ?? "", tone: "bad", section: "system" });
-    if (st?.deliveries.dead) out.push({ agent: a, title: T.mobile.deadOn(st.deliveries.dead, a.name), detail: T.mobile.deadHint, tone: "bad", section: "deliveries" });
+    if (h.state === "down") out.push({ agent: a, title: T.mobile.isDown(a.name), detail: h.error ?? "", condition: "down", section: "system" });
+    if (st?.deliveries.dead) out.push({ agent: a, title: T.mobile.deadOn(st.deliveries.dead, a.name), detail: T.mobile.deadHint, condition: "down", section: "deliveries" });
     const errs = Object.keys(st?.config.errors ?? {}).length;
-    if (errs) out.push({ agent: a, title: T.mobile.configOn(errs, a.name), detail: T.mobile.configHint, tone: "warn", section: "system" });
+    if (errs) out.push({ agent: a, title: T.mobile.configOn(errs, a.name), detail: T.mobile.configHint, condition: "attention", section: "system" });
     return out;
   });
 
+/** One problem as a tinted card: what, where, and a tap to the fix. */
+function ProblemCard(props: { p: Problem }) {
+  const p = props.p;
+  const bad = p.condition === "down";
+  return (
+    <View role="button" accessibilityLabel={p.title} onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section })} class={`flex-row items-center gap-3 rounded-2xl px-4 py-3.5 ${bad ? "bg-danger active:bg-danger/80" : "bg-warning active:bg-warning/80"}`}>
+      <StatusIcon condition={p.condition} size={32} />
+      <View class="flex-1 gap-0.5">
+        <Text class={`text-[15px] font-semibold ${bad ? "text-danger-foreground" : "text-warning-foreground"}`} style={{ numberOfLines: 2 }}>
+          {p.title}
+        </Text>
+        {p.detail ? (
+          <Text class={`text-[13px] ${bad ? "text-danger-foreground" : "text-warning-foreground"} opacity-80`} style={{ numberOfLines: 2 }}>
+            {p.detail}
+          </Text>
+        ) : null}
+      </View>
+      <Icon src={chevron} color={bad ? "danger-foreground" : "warning-foreground"} size={18} />
+    </View>
+  );
+}
+
+type Level = "all" | "error" | "warn";
+type FeedItem = { agent: Agent; l: LogRow };
+
+/** "Today", "Yesterday" or the date: the feed's day headers. */
+function dayLabel(ts: string): string {
+  const day = fmtTime(ts).slice(0, 10);
+  const today = fmtTime(new Date().toISOString()).slice(0, 10);
+  const yesterday = fmtTime(new Date(Date.now() - 86_400_000).toISOString()).slice(0, 10);
+  return day === today ? T.mobile.today : day === yesterday ? T.mobile.yesterday : day;
+}
+
+function byDay(items: FeedItem[]): { day: string; items: FeedItem[] }[] {
+  const out: { day: string; items: FeedItem[] }[] = [];
+  for (const it of items) {
+    const d = dayLabel(it.l.ts);
+    if (out.length && out[out.length - 1].day === d) out[out.length - 1].items.push(it);
+    else out.push({ day: d, items: [it] });
+  }
+  return out;
+}
+
 function ActivityPage() {
   const shown = signal<{ agent: Agent; id: number } | null>(null);
+  const level = signal<Level>("all");
   const feed = loader(async () => {
     const lists = await Promise.all(
       agents().map(async (agent) => {
         try {
           return (await api.logs(agent, { level: "warn", since: ACTIVITY_SINCE, limit: ACTIVITY_PER_AGENT })).items.map((l) => ({ agent, l }));
         } catch {
-          return [] as { agent: Agent; l: LogRow }[];
+          return [] as FeedItem[];
         }
       }),
     );
@@ -419,55 +607,70 @@ function ActivityPage() {
       .sort((x, y) => Date.parse(y.l.ts) - Date.parse(x.l.ts))
       .slice(0, ACTIVITY_MAX);
   });
+  const visible = () => (feed.data() ?? []).filter(({ l }) => level() === "all" || (level() === "error" ? l.level === "error" : l.level !== "error"));
   return (
     <NavPage title={T.mobile.activity} {...headerLook} headerTitle={<HeaderTitle title={T.mobile.activity} subtitle={T.mobile.activitySubtitle} />}>
       <Page onRefresh={() => Promise.all([feed.reload(), checkAll()])} testID="activity-page">
-        <Group title={T.mobile.needsAttention}>
+        <View class="gap-2">
+          <Caption text={T.mobile.needsAttention} />
           <If
             when={problems().length > 0}
             else={
-              <View class="flex-row items-center gap-3 bg-card px-4 py-3.5">
-                <Dot state="up" />
-                <Text class="flex-1 text-[15px] text-card-foreground">{T.mobile.healthy}</Text>
+              <View class="flex-row items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
+                <StatusIcon condition="ok" size={32} />
+                <Text class="flex-1 text-[15px] font-medium text-card-foreground">{T.mobile.healthy}</Text>
               </View>
             }
           >
-            {problems().map((p) => (
-              <Row
-                title={p.title}
-                detail={p.detail}
-                leading={<Dot state={p.tone === "bad" ? "down" : "checking"} />}
-                onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section })}
-              />
-            ))}
-          </If>
-        </Group>
-        <Group title={T.mobile.warnings}>
-          <If when={(feed.data() ?? []).length === 0}>
-            <View class="bg-card px-4 py-3.5">
-              <Text class="text-[15px] text-muted-foreground">{feed.loading() && !feed.data() ? T.app.loading : T.mobile.nothing}</Text>
+            <View class="gap-2">
+              {problems().map((p) => (
+                <ProblemCard p={p} />
+              ))}
             </View>
           </If>
-          {(feed.data() ?? []).map(({ agent, l }) => (
-            <Actions title={T.logs.entryOf(agent.name, l.id)} actions={rowActions(l)}>
-            <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
-              <View class="flex-1 gap-1.5">
-                <View class="flex-row flex-wrap items-center gap-1.5">
-                  <Badge text={l.level} tone={levelTone(l.level)} />
-                  <Badge text={l.kind} />
-                  {l.status ? <Badge text={String(l.status)} tone={statusTone(l.status)} /> : null}
-                  <Text class="flex-1 text-right text-xs text-muted-foreground">{fmtTime(l.ts).slice(5, 16)}</Text>
-                </View>
-                <Text class="text-[15px] text-foreground" style={{ numberOfLines: 2 }}>
-                  {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
-                </Text>
-                <Text class="text-[13px] font-medium text-primary">{agent.name}</Text>
-              </View>
-              <Text class="text-xl text-muted-foreground/50">›</Text>
+        </View>
+        <View class="gap-3">
+          <Caption text={T.mobile.warnings} />
+          <Segmented
+            value={level()}
+            onChange={(v) => level.set(v as Level)}
+            options={[
+              { value: "all", label: T.mobile.all },
+              { value: "error", label: T.mobile.errors },
+              { value: "warn", label: T.mobile.warningsOnly },
+            ]}
+          />
+          <If when={visible().length === 0}>
+            <View class="rounded-2xl bg-card px-4 py-3.5">
+              <Text class="text-[15px] text-muted-foreground">
+                {feed.loading() && !feed.data() ? T.app.loading : (feed.data() ?? []).length ? T.mobile.noMatch : T.mobile.nothing}
+              </Text>
             </View>
-            </Actions>
+          </If>
+          {byDay(visible()).map((d) => (
+            <Group title={d.day}>
+              {d.items.map(({ agent, l }) => (
+                <Actions title={T.logs.entryOf(agent.name, l.id)} actions={rowActions(l)}>
+                  <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-start gap-3 bg-card px-4 py-3 active:bg-secondary">
+                    <View class="pt-0.5">
+                      <StatusIcon condition={l.level === "error" ? "down" : "attention"} size={26} />
+                    </View>
+                    <View class="flex-1 gap-1">
+                      <Text class="text-[15px] text-foreground" style={{ numberOfLines: 2 }}>
+                        {[l.msg, l.method, l.url].filter(Boolean).join(" · ")}
+                      </Text>
+                      <View class="flex-row flex-wrap items-center gap-1.5">
+                        <Text class="text-[13px] font-semibold text-primary">{agent.name}</Text>
+                        <Text class="text-[13px] text-muted-foreground">{[l.kind, l.status ? String(l.status) : ""].filter(Boolean).join(" · ")}</Text>
+                        <Text class="flex-1 text-right text-xs text-muted-foreground">{fmtTime(l.ts).slice(11, 16)}</Text>
+                      </View>
+                    </View>
+                  </View>
+                </Actions>
+              ))}
+            </Group>
           ))}
-        </Group>
+        </View>
       </Page>
       <If when={shown()}>
         <LogPanel agent={shown()!.agent} id={shown()!.id} onClose={() => shown.set(null)} />
@@ -482,14 +685,14 @@ function SettingsPage() {
   return (
     <NavPage title={T.mobile.settings} {...headerLook} headerTitle={<HeaderTitle title={T.mobile.settings} />}>
       <Page onRefresh={checkAll} testID="settings-page">
-        <View class="items-center gap-2 rounded-2xl bg-card px-4 py-6">
+        <View class="items-center gap-2 rounded-3xl bg-card px-4 py-6">
           <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
           <Text class="text-xl font-bold text-card-foreground">{T.app.name}</Text>
           <Text class="text-[13px] text-muted-foreground">{T.app.version(appInfo().version ?? "dev", appInfo().build)}</Text>
           <Text class="text-center text-[13px] text-muted-foreground">{T.app.about}</Text>
         </View>
         <View class="gap-2">
-          <Text class="px-4 text-[13px] font-semibold uppercase text-muted-foreground">{T.mobile.appearance}</Text>
+          <Caption text={T.mobile.appearance} />
           <View class="rounded-2xl bg-card p-3">
             <Segmented
               value={appearance()}
@@ -505,19 +708,20 @@ function SettingsPage() {
         <Group title={T.mobile.agentsGroup} footer={T.mobile.agentsFooter}>
           {agents().map((a) => (
             <Actions title={a.name} actions={agentActions(a)}>
-              <Row title={a.name} detail={a.url} leading={<Dot state={healthOf(a.id).state} />} value={T.common.edit} onPress={() => editing.set({ mode: "edit", agent: a })} />
+              <Row title={a.name} detail={hostOf(a.url)} leading={<StatusIcon condition={condition(a)} size={28} />} value={T.common.edit} onPress={() => editing.set({ mode: "edit", agent: a })} />
             </Actions>
           ))}
-          <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[52px] flex-row items-center bg-card px-4 active:bg-secondary">
+          <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[56px] flex-row items-center gap-3 bg-card px-4 active:bg-secondary">
+            <View class="h-7 w-7 items-center justify-center rounded-full bg-accent">
+              <Icon src={plus} color="primary" size={16} />
+            </View>
             <Text class="text-[16px] font-medium text-primary">{T.mobile.addAgent}</Text>
           </View>
         </Group>
         <Group title={T.mobile.security}>
           <View class="gap-1 bg-card px-4 py-3">
-            <Text class="text-[15px] text-card-foreground">{T.mobile.tokensStay}</Text>
-            <Text class="text-[13px] text-muted-foreground">
-              {T.mobile.tokensText}
-            </Text>
+            <Text class="text-[15px] font-medium text-card-foreground">{T.mobile.tokensStay}</Text>
+            <Text class="text-[13px] text-muted-foreground">{T.mobile.tokensText}</Text>
           </View>
         </Group>
       </Page>
