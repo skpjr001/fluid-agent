@@ -43,6 +43,7 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 | `assets/` | the logo (`logo.svg`), the app icon (`icon.png`, 1024×1024) and launch image (`splash.png`) rendered from it, and the bottom bar's icons |
 | `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts, copy / share / open helpers and the action menu |
 | `src/screens/` | one file per section, plus the add/edit agent form |
+| `packaging/` | release packaging: Linux launcher entry, AppStream data, icons, tarball installer, and the script that builds every package |
 
 ## Package
 
@@ -52,7 +53,9 @@ nsh package . --target linux     # also: macos, windows
 
 Android, iOS and macOS builds link [nsh-extra](https://crates.io/crates/nsh-extra)'s share sheet, which is Rust: they need the [Rust toolchain](https://rustup.rs) and its target for the device (`rustup target add aarch64-linux-android armv7-linux-androideabi` for Android, with the Android NDK). Linux and Windows builds don't link it (`"targets"` in `nsh.json`), so they need neither.
 
-This writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Agent.tar.gz`. Add `--format deb` for a Debian package, `--format appimage` for an AppImage, or use `--target android` for an APK.
+For release builds use `packaging/package.sh OUT_DIR linux android`: it adds the full launcher entry, AppStream data, icons in every size and an installer to the Linux packages (see [packaging/README.md](packaging/README.md)).
+
+On its own, `nsh package` writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Agent.tar.gz`. Add `--format deb` for a Debian package, `--format appimage` for an AppImage, or use `--target android` for an APK.
 
 ## Copy, share, open
 
@@ -67,7 +70,7 @@ This writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file an
 
 ## Light and dark
 
-The app follows the system's appearance on every platform (`"appearance": "system"` in `nsh.json`), switching live when the system does. **Settings → Appearance** can pin it to Light or Dark instead; the choice is remembered.
+The app follows the system's appearance on every platform (`"appearance": "system"` in `nsh.json`), switching live when the system does. **Settings → Appearance** (the Settings tab on phones, Settings at the foot of the sidebar on desktops) can pin it to Light or Dark instead; the choice is remembered.
 
 - **Colours:** both palettes are the built-in console's (`theme` in `nsh.json`), and every colour in the app comes from them.
 - **System parts:** NSH hands the appearance to the parts the platform draws: window title bars, the status bar, native headers, alerts, inputs and the keyboard.

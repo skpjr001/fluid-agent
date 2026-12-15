@@ -88,3 +88,22 @@ test("the desktop layout follows the appearance too", async () => {
   await app.setColorScheme("light");
   expect(bg(app, "fleet-add")).toBe(LIGHT.primary);
 });
+
+test("the desktop's Settings section sets light, dark or the system's", async () => {
+  const app = await open("./App.tsx", { width: 1280, height: 820, platform: "linux", colorScheme: "light", storage, network });
+  await app.waitFor("v0.6.2");
+  await app.press("nav-settings");
+  await app.waitFor("settings-screen");
+  expect(app.texts()).toContain("Appearance");
+  await app.press("Dark");
+  expect(bg(app, "settings-add")).toBe(DARK.primary);
+  expect(app.storage().appearance).toBe("dark");
+  await app.press("Light");
+  expect(bg(app, "settings-add")).toBe(LIGHT.primary);
+  await app.press("System");
+  await app.setColorScheme("dark");
+  expect(bg(app, "settings-add")).toBe(DARK.primary); // follows the system again
+  expect(app.storage().appearance).toBe("system");
+  // the sidebar's Settings entry is selected while it shows
+  expect(app.accessibility("nav-settings")?.selected).toBe(true);
+});

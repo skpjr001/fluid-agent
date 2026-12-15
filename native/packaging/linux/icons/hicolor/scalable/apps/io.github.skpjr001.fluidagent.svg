@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Fluid Agent: a flowing "f" (traffic) reaching a dot (the agent). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#388bff"/>
+      <stop offset="1" stop-color="#0055cc"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <g transform="translate(-42 -4)" fill="none" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M292 752 C 420 720 484 624 516 496 S 596 288 660 288" stroke-width="104"/>
+    <path d="M300 512 H 600" stroke-width="96"/>
+    <circle cx="814" cy="288" r="58" fill="#ffffff" stroke="none"/>
+  </g>
+</svg>

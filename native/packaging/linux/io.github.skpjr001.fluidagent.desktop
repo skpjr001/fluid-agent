@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Fluid Agent
+GenericName=Agent Console
+Comment=Watch and manage your fluid-agents: health, logs, webhooks, deliveries and proxy clients
+Exec=FluidAgent
+Icon=io.github.skpjr001.fluidagent
+StartupWMClass=io.github.skpjr001.fluidagent
+StartupNotify=true
+SingleMainWindow=true
+Terminal=false
+Categories=Network;Monitor;
+Keywords=fluid;agent;proxy;webhook;relay;forward;logs;deliveries;monitor;

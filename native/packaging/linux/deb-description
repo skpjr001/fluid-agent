@@ -1,0 +1,9 @@
+Description: Watch and manage your fluid-agents
+ Fluid Agent connects to the console API of each of your fluid-agents (the
+ gateway that proxies outbound calls and relays inbound webhooks) and shows
+ them side by side: health, version and uptime; logs with the captured
+ requests and responses, live; events and deliveries, with retries; and
+ webhooks, ingest rules, forward profiles, proxy clients and IP allowlists,
+ edited in place.
+ .
+ Any value copies to the clipboard, a log entry as JSON or as a cURL command.

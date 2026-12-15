@@ -38,7 +38,7 @@ export const SECTIONS: { key: Section; label: string; group: keyof typeof T.grou
 }));
 
 /** What the content pane shows: every agent, or one agent's section. */
-export type View = { kind: "fleet" } | { kind: "agent"; id: string; section: Section };
+export type View = { kind: "fleet" } | { kind: "settings" } | { kind: "agent"; id: string; section: Section };
 
 export interface Health {
   state: "unknown" | "checking" | "up" | "down";
@@ -83,6 +83,7 @@ export function setAppearance(v: Appearance) {
 export function go(v: View) {
   view.set(v);
   if (!compact()) return;
+  if (v.kind === "settings") return tab.set(2);
   tab.set(0);
   if (v.kind === "fleet") return nav.popToRoot();
   if (v.section === "overview" && nav.routes().length <= 1) return nav.push({ name: "agent", id: v.id });

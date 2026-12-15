@@ -2,7 +2,7 @@
   "name": "Fluid Agent",
   "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 4,
+  "build": 7,
   "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
@@ -118,7 +118,8 @@
         "dark": "#1d2125"
       },
       "image": "assets/splash.png"
-    }
+    },
+    "allowBackup": false
   },
   "ios": {
     "launchScreen": {
@@ -127,6 +128,9 @@
         "dark": "#1d2125"
       },
       "image": "assets/splash.png"
+    },
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.developer-tools"
     }
   },
   "dependencies": {
@@ -140,6 +144,12 @@
         "ios",
         "macos"
       ]
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.developer-tools",
+      "NSHumanReadableCopyright": "Copyright © 2026 Sachin Kumar. MIT License."
     }
   }
 }

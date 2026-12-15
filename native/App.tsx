@@ -1,7 +1,7 @@
 // Fluid Agent: one app for many fluid-agents. The sidebar lists the
 // agents (each with its own console URL and token) and, for the one open,
 // the same sections as the agent's built-in console.
-import { Image, mount, safeArea, Scroll, Text, untracked, View } from "nsh";
+import { appInfo, Image, mount, safeArea, Scroll, Text, untracked, View } from "nsh";
 import logo from "./assets/logo.svg";
 import { Window } from "nsh/desktop";
 import { T } from "./src/constants";
@@ -12,6 +12,7 @@ import { Logs } from "./src/screens/Logs";
 import { Overview } from "./src/screens/Overview";
 import { Proxy } from "./src/screens/Proxy";
 import { Resources } from "./src/screens/Resources";
+import { Settings } from "./src/screens/Settings";
 import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { MobileApp } from "./src/mobile";
@@ -74,6 +75,12 @@ function Sidebar() {
           </View>
         </View>
       </Scroll>
+      <View testID="sidebar-footer" class="gap-1 border-t border-sidebar-border px-2 pb-3 pt-2">
+        <Item label={T.nav.settings} selected={view().kind === "settings"} onPress={() => go({ kind: "settings" })} testID="nav-settings" />
+        <Text testID="app-version" class="px-2 text-[11px] text-muted-foreground">
+          {T.app.version(appInfo().version ?? "dev", appInfo().build)}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -97,6 +104,7 @@ function Item(props: { label: string; selected: boolean; onPress: () => void; te
 function Content() {
   const v = view();
   if (v.kind === "fleet") return <Fleet />;
+  if (v.kind === "settings") return <Settings />;
   const a = untracked(() => agentById(v.id));
   if (!a) return <Fleet />;
   switch (v.section) {

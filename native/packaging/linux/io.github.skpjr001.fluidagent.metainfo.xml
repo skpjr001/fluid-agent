@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.skpjr001.fluidagent</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Fluid Agent</name>
+  <summary>Watch and manage your fluid-agents</summary>
+  <developer id="io.github.skpjr001">
+    <name>skpjr001</name>
+  </developer>
+  <description>
+    <p>
+      Fluid Agent connects to the console API of each of your fluid-agents (the
+      gateway that proxies outbound calls and relays inbound webhooks) and shows
+      them side by side.
+    </p>
+    <ul>
+      <li>Health of every agent at a glance: reachable or not, version, uptime, dead deliveries and configuration errors</li>
+      <li>Logs of proxy calls, relays, forwards and webhooks, live, with the captured requests and responses</li>
+      <li>Events and deliveries, with retries</li>
+      <li>Webhooks, ingest rules, forward profiles, proxy clients and IP allowlists, edited in place</li>
+      <li>Copy any value, a log entry as JSON or as a cURL command, a client's proxy URL</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.skpjr001.fluidagent.desktop</launchable>
+  <url type="homepage">https://github.com/skpjr001/fluid-agent</url>
+  <url type="bugtracker">https://github.com/skpjr001/fluid-agent/issues</url>
+  <url type="vcs-browser">https://github.com/skpjr001/fluid-agent</url>
+  <categories>
+    <category>Network</category>
+    <category>Monitor</category>
+  </categories>
+  <keywords>
+    <keyword>proxy</keyword>
+    <keyword>webhook</keyword>
+    <keyword>gateway</keyword>
+    <keyword>monitor</keyword>
+  </keywords>
+  <provides>
+    <binary>FluidAgent</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#e9f2ff</color>
+    <color type="primary" scheme_preference="dark">#1c2b41</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-15">
+      <description>
+        <p>The first release: desktop and phone layouts, light and dark, copy and share.</p>
+      </description>
+    </release>
+  </releases>
+</component>

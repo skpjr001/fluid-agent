@@ -485,7 +485,7 @@ function SettingsPage() {
         <View class="items-center gap-2 rounded-2xl bg-card px-4 py-6">
           <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
           <Text class="text-xl font-bold text-card-foreground">{T.app.name}</Text>
-          <Text class="text-[13px] text-muted-foreground">{T.app.version(appInfo().version ?? "dev")}</Text>
+          <Text class="text-[13px] text-muted-foreground">{T.app.version(appInfo().version ?? "dev", appInfo().build)}</Text>
           <Text class="text-center text-[13px] text-muted-foreground">{T.app.about}</Text>
         </View>
         <View class="gap-2">

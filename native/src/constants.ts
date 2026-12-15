@@ -70,7 +70,7 @@ export const T = {
   app: {
     name: "Fluid Agent",
     about: "Runs your fluid-agents through their console API.",
-    version: (v: string) => `Version ${v}`,
+    version: (v: string, build?: number | null) => (build ? `Version ${v} (build ${build})` : `Version ${v}`),
     loading: "Loading…",
   },
 
@@ -140,6 +140,7 @@ export const T = {
 
   nav: {
     allAgents: "All agents",
+    settings: "Settings",
     agentsHeading: "AGENTS",
     addAgent: "+ Add agent",
     editAgent: (name: string) => `Edit ${name}`,
@@ -437,6 +438,24 @@ export const T = {
     confirmRemoveText: "Its URL and token are deleted from this app. The agent itself is not changed.",
     removed: (name: string) => `Removed ${name}`,
     storageNote: "Tokens are kept in this app's storage file on this computer (storage.json in its data directory), readable by your user account.",
+  },
+
+  settings: {
+    title: "Settings",
+    subtitle: "Appearance, your agents, and where their tokens are kept",
+    appearance: "Appearance",
+    appearanceHelp: "System follows your desktop's light or dark style and switches with it. Light and Dark keep the app in that style; the choice is remembered.",
+    system: "System",
+    light: "Light",
+    dark: "Dark",
+    agents: "Agents",
+    agentsHelp: "Agents are checked every 15 seconds while the app is open. Right-click an agent anywhere to copy its URL or open its console.",
+    noAgents: "No agents yet.",
+    addAgent: "Add agent",
+    security: "Security",
+    securityText:
+      "Each agent's admin token is kept in this app's storage file on this computer (storage.json in its data directory), readable by your user account. Prefer viewer tokens where you only watch, and rotate a token in the agent's admin.json if this computer is lost.",
+    about: "About",
   },
 
   mobile: {
