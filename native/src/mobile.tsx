@@ -25,7 +25,7 @@ import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
 import { checkLines } from "./screens/HealthChecks";
 import { byCondition, type Condition, condition, FleetHero, hostOf, Icon, LOOK, StatusIcon, Tile } from "./visual";
-import { agentById, agents, appearance, check, checkAll, editing, failingChecks, go, healthOf, nav, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
+import { agentById, agents, appearance, check, checkAll, editing, failingChecks, go, healthOf, nav, type Preset, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
 import { agentActions } from "./actions";
 import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, openLink, Segmented, share, canShare, refreshShare, type Tone } from "./ui";
 import { rowActions } from "./screens/Logs";
@@ -62,8 +62,8 @@ function HeaderTitle(props: { title: string; subtitle?: string; dot?: "unknown" 
 /** A round, filled header button (the page's main action). */
 function HeaderAction(props: { label: string; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" accessibilityLabel={props.label} testID={props.testID} onPress={props.onPress} hitSlop={10} class="h-9 w-9 items-center justify-center rounded-full bg-primary active:bg-primary/80">
-      <Icon src={plus} color="primary-foreground" size={20} />
+    <View role="button" accessibilityLabel={props.label} testID={props.testID} onPress={props.onPress} hitSlop={10} class="h-8 w-8 items-center justify-center rounded-full bg-primary active:bg-primary/80">
+      <Icon src={plus} color="primary-foreground" size={18} />
     </View>
   );
 }
@@ -261,7 +261,7 @@ function AgentPage(props: { id: string }) {
     if (k === "system" && Object.keys(st.config.errors).length) return { text: T.mobile.errorsBadge(Object.keys(st.config.errors).length), tone: "bad" };
     return undefined;
   };
-  const open = (section: Section) => go({ kind: "agent", id: props.id, section });
+  const open = (section: Section, p?: Preset) => go({ kind: "agent", id: props.id, section }, p);
   const groups = Object.keys(T.groups) as (keyof typeof T.groups)[];
   const cond = (): Condition => (a() ? condition(a()!) : "checking");
   return (
@@ -300,8 +300,8 @@ function AgentPage(props: { id: string }) {
           </If>
           <If when={s()}>
             <View class="flex-row gap-2">
-              <Stat label={T.mobile.pending} value={s()?.deliveries.pending ?? 0} testID="stat-pending" onPress={() => open("deliveries")} />
-              <Stat label={T.mobile.deadShort} value={s()?.deliveries.dead ?? 0} tone={s()?.deliveries.dead ? "bad" : undefined} testID="stat-dead" onPress={() => open("deliveries")} />
+              <Stat label={T.mobile.pending} value={s()?.deliveries.pending ?? 0} testID="stat-pending" onPress={() => open("deliveries", { f: { status: "=pending" } })} />
+              <Stat label={T.mobile.deadShort} value={s()?.deliveries.dead ?? 0} tone={s()?.deliveries.dead ? "bad" : undefined} testID="stat-dead" onPress={() => open("deliveries", { f: { status: "=dead" } })} />
               <Stat label={T.mobile.webhooksStat} value={s()?.config.webhooks ?? 0} testID="stat-webhooks" onPress={() => open("webhooks")} />
               <Stat label={T.mobile.clientsStat} value={s()?.config.clients ?? 0} testID="stat-clients" onPress={() => open("proxy")} />
             </View>
@@ -369,9 +369,9 @@ function Stat(props: { label: string; value: number; tone?: "bad"; onPress: () =
 /** An icon over a label: one of the agent's actions. */
 function ActionButton(props: { icon: typeof chevron; label: string; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} class="h-16 flex-1 items-center justify-center gap-1 rounded-2xl bg-secondary active:bg-accent">
-      <Icon src={props.icon} color="primary" size={20} />
-      <Text class="text-[12px] font-semibold text-primary" style={{ numberOfLines: 1 }}>
+    <View role="button" testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} hitSlop={4} class="h-9 flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-secondary active:bg-accent">
+      <Icon src={props.icon} color="primary" size={15} />
+      <Text class="text-[13px] font-medium text-primary" style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
     </View>
@@ -451,7 +451,7 @@ function ProblemCard(props: { p: Problem }) {
   const p = props.p;
   const bad = p.condition === "down";
   return (
-    <View role="button" accessibilityLabel={p.title} onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section })} class={`flex-row items-center gap-3 rounded-2xl px-4 py-3.5 ${bad ? "bg-danger active:bg-danger/80" : "bg-warning active:bg-warning/80"}`}>
+    <View role="button" accessibilityLabel={p.title} onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section }, p.section === "deliveries" ? { f: { status: "=dead" } } : undefined)} class={`flex-row items-center gap-3 rounded-2xl px-4 py-3.5 ${bad ? "bg-danger active:bg-danger/80" : "bg-warning active:bg-warning/80"}`}>
       <StatusIcon condition={p.condition} size={32} />
       <View class="flex-1 gap-0.5">
         <Text class={`text-[15px] font-semibold ${bad ? "text-danger-foreground" : "text-warning-foreground"}`} style={{ numberOfLines: 2 }}>
@@ -496,7 +496,7 @@ function ActivityPage() {
     const lists = await Promise.all(
       agents().map(async (agent) => {
         try {
-          return (await api.logs(agent, { level: "warn", since: ACTIVITY_SINCE, limit: ACTIVITY_PER_AGENT })).items.map((l) => ({ agent, l }));
+          return (await api.logs(agent, { params: { level: "warn" }, f: { ts: `${ACTIVITY_SINCE}..` }, limit: ACTIVITY_PER_AGENT })).items.map((l) => ({ agent, l }));
         } catch {
           return [] as FeedItem[];
         }

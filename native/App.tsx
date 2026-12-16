@@ -16,7 +16,7 @@ import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { MobileApp } from "./src/mobile";
 import { Sidebar, TopBar } from "./src/Sidebar";
-import { agentById, loadAgents, loadAppearance, loadSidebar, loaded, startPolling, view } from "./src/store";
+import { agentById, loadAgents, loadAppearance, loadLive, loadSidebar, loaded, startPolling, view } from "./src/store";
 import { compact, SheetHost, Toaster } from "./src/ui";
 
 /** The screen for the current view. It reads only `view()`, so a health
@@ -73,6 +73,7 @@ export function App() {
   void loadAgents().then(startPolling);
   void loadAppearance();
   void loadSidebar();
+  void loadLive();
   return (
     <View class="flex-1 bg-background">
       <If when={compact()} else={<DesktopApp />}>

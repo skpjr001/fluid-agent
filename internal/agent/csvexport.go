@@ -49,13 +49,9 @@ func numOrEmpty[T ~int | ~int64](n T) string {
 
 // startCSV writes the headers; the file name carries the list and time.
 func startCSV(w http.ResponseWriter, r *http.Request, name string, header []string) (*csvOut, error) {
-	loc := time.UTC
-	if tz := r.URL.Query().Get("tz"); tz != "" {
-		l, err := time.LoadLocation(tz)
-		if err != nil {
-			return nil, fmt.Errorf("tz: unknown time zone %q", tz)
-		}
-		loc = l
+	loc, err := csvZone(r.URL.Query().Get("tz"))
+	if err != nil {
+		return nil, err
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="fluid-%s-%s.csv"`, name, time.Now().In(loc).Format("20060102-150405")))
@@ -64,6 +60,23 @@ func startCSV(w http.ResponseWriter, r *http.Request, name string, header []stri
 	c := &csvOut{w: csv.NewWriter(w), loc: loc}
 	c.w.Write(header)
 	return c, nil
+}
+
+// csvZone reads tz: an IANA name (Asia/Kolkata), UTC, or a fixed offset
+// (+05:30, GMT+01:00) as some phones name their zone.
+func csvZone(tz string) (*time.Location, error) {
+	if tz == "" {
+		return time.UTC, nil
+	}
+	if l, err := time.LoadLocation(tz); err == nil {
+		return l, nil
+	}
+	off := strings.TrimPrefix(strings.TrimPrefix(tz, "GMT"), "UTC")
+	if t, err := time.Parse("-07:00", off); err == nil && off != "" {
+		_, secs := t.Zone()
+		return time.FixedZone(tz, secs), nil
+	}
+	return nil, fmt.Errorf("tz: unknown time zone %q", tz)
 }
 
 func (c *csvOut) done(w http.ResponseWriter, rows int) {

@@ -154,8 +154,8 @@ func TestProxyClientsAPI(t *testing.T) {
 	if len(c.Token) != 64 {
 		t.Fatalf("generated token shown once: %+v", c)
 	}
-	_, list := ta.api("GET", "/api/proxy", viewerToken, nil)
-	if strings.Contains(string(list), c.Token) || strings.Contains(string(list), clientToken) {
+	_, list := ta.api("GET", "/api/proxy/clients", viewerToken, nil)
+	if !strings.Contains(string(list), `"total": 2`) || strings.Contains(string(list), c.Token) || strings.Contains(string(list), clientToken) {
 		t.Fatalf("tokens must be masked: %s", list)
 	}
 	code, body = ta.api("POST", "/api/proxy/clients/ci/rotate", editorToken, nil)
@@ -372,7 +372,7 @@ func TestEventsAPI(t *testing.T) {
 	ta.writeJSON("webhooks/e.json", Webhook{Target: tgt.srv.URL})
 	r, _ := post(t, ta.inbound.URL+"/hooks/e/abc", `{"k":"v"}`, nil)
 	id := r.Header.Get("X-Fluid-Event-Id")
-	code, body := ta.api("GET", "/api/events?route=e&status=delivered", viewerToken, nil)
+	code, body := ta.api("GET", "/api/events?f.route==e&f.status==delivered", viewerToken, nil)
 	var list struct{ Items []Event }
 	mustJSON(t, body, &list)
 	if code != 200 || len(list.Items) != 1 || list.Items[0].ID != id {

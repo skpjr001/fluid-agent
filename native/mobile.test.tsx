@@ -58,7 +58,10 @@ test("an agent's stats open their sections", async () => {
   expect(app.accessibility("stat-pending")?.label).toBe("Pending: 4");
   expect(app.accessibility("stat-webhooks")?.label).toBe("Webhooks: 3");
   await app.press("stat-pending");
-  await app.waitFor("No deliveries match.");
+  await app.waitFor("Nothing matches these filters.");
+  expect(app.texts()).toContain("Status: Pending");
+  const q = app.requests().find((r) => r.url.includes("/api/deliveries?"))!;
+  expect(decodeURIComponent(q.url)).toContain("f.status==pending");
 });
 
 test("Activity filters by severity and groups by day", async () => {

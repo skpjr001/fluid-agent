@@ -194,20 +194,6 @@ function saveBlob(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 10000);
 }
-// csvCell quotes a value and neutralises spreadsheet formulas (= + - @).
-function csvCell(v) {
-  let s = v === null || v === undefined ? "" : Array.isArray(v) ? v.join(" ") : String(v);
-  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-}
-// isoLocal formats a time with the viewer's UTC offset: 2026-11-17T20:31:43+05:30
-function isoLocal(ts) {
-  const d = validTime(ts); if (!d) return "";
-  const p = (n) => String(Math.abs(n)).padStart(2, "0"), off = -d.getTimezoneOffset();
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${off >= 0 ? "+" : "-"}${p(Math.trunc(off / 60))}:${p(off % 60)}`;
-}
-function stamp() { return isoLocal(new Date()).slice(0, 19).replace(/[-:]/g, "").replace("T", "-"); }
-
 const isEditor = () => state.me && state.me.role === "editor";
 
 function logout() {
@@ -446,49 +432,18 @@ function props(pairs) {
 
 // ---------------------------------------------------------------- data table
 //
-// dataTable({ id, cols, fetch | rows, onRow, empty, pageSize, defaultSort })
-//   col: { key, label, render, v (value for client-side sort/filter), sort, filter, num, time }
+// dataTable({ id, cols, fetch, exportPath, onRow, empty, pageSize, defaultSort })
+//   col: { key, label, render, sort, filter, num, time }
 //   filter: "text" | "num" | "time" | [[value, label], ...] (exact match)
-//   fetch({offset, limit, sort, filters}) -> {items, total}   (server-side paging)
-//   rows: [...]                                               (client-side paging)
+//   fetch({offset, limit, sort, filters}) -> {items, total}
+// Every table pages, filters, sorts and exports on the agent (the list API:
+// f.<column>, sort, offset, limit, format=csv), as the Fluid Agent app does.
 // Click a header to sort, Shift+click to add a secondary sort. State lives in the URL.
 
 const PAGE_SIZES = [10, 25, 50, 100, 200];
 const TIME_PRESETS = [["", "Any time"], ["15m..", "Last 15 min"], ["1h..", "Last hour"], ["24h..", "Last 24 h"], ["7d..", "Last 7 days"], ["30d..", "Last 30 days"], ["custom", "Custom range…"]];
 const DUR = { s: 1e3, m: 6e4, h: 36e5, d: 864e5 };
 
-function parseInstantJS(s) {
-  const m = /^(\d+)([smhd])$/.exec(s);
-  if (m) return Date.now() - m[1] * DUR[m[2]];
-  const t = Date.parse(s);
-  return isNaN(t) ? null : t;
-}
-function matchTime(ts, f) {
-  const t = new Date(ts).getTime();
-  if (!validTime(ts)) return false;
-  const [a, b] = f.includes("..") ? f.split("..") : [f, ""];
-  const lo = a ? parseInstantJS(a) : null, hi = b ? parseInstantJS(b) : null;
-  return (lo === null || t >= lo) && (hi === null || t < hi);
-}
-function matchNum(v, f) {
-  if (v === "" || v === null || v === undefined) return false;
-  v = Number(v); f = f.replace(/\s/g, "");
-  let m;
-  if ((m = /^([1-9])xx$/i.exec(f))) return v >= m[1] * 100 && v < m[1] * 100 + 100;
-  if ((m = /^(>=|<=|>|<|=)(-?\d+(?:\.\d+)?)$/.exec(f))) {
-    const n = Number(m[2]);
-    return { ">=": v >= n, "<=": v <= n, ">": v > n, "<": v < n, "=": v === n }[m[1]];
-  }
-  if ((m = /^(\d+)-(\d+)$/.exec(f))) return v >= +m[1] && v <= +m[2];
-  return String(v) === f;
-}
-function cellValue(c, r) { const v = c.v ? c.v(r) : r[c.key]; return v === undefined || v === null ? "" : v; }
-function cmp(a, b) {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  const ta = Date.parse(a), tb = Date.parse(b);
-  if (typeof a === "string" && typeof b === "string" && /^\d{4}-\d\d-\d\dT/.test(a) && /^\d{4}-\d\d-\d\dT/.test(b)) return ta - tb;
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
-}
 // datetime-local input value <-> ISO (UTC) string
 function localInputToISO(v) { return v ? new Date(v).toISOString() : ""; }
 function isoToLocalInput(s) {
@@ -595,58 +550,23 @@ function dataTable(o) {
   exportBtn.addEventListener("click", async () => {
     exportBtn.disabled = true;
     try {
-      if (o.fetch) {
-        const q = o.exportParams ? o.exportParams() : new URLSearchParams();
-        const srt = st.sort.map((x) => x.k + ":" + x.d).join(",");
-        if (srt) q.set("sort", srt);
-        for (const [k, v] of Object.entries(st.filters)) if (v) q.set("f." + k, v);
-        q.set("format", "csv"); q.set("tz", TZ);
-        await download(o.exportPath + "?" + q, (o.exportName || "export") + ".csv");
-      } else {
-        const cols = o.cols.filter((c) => c.key && c.label);
-        const rows = clientRows();
-        const lines = [cols.map((c) => csvCell(c.label)).join(",")].concat(rows.map((r) => cols.map((c) => {
-          const v = c.csv ? c.csv(r) : cellValue(c, r);
-          return csvCell(c.time ? isoLocal(v) : v);
-        }).join(",")));
-        saveBlob(new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }), `fluid-${o.exportName || "export"}-${stamp()}.csv`);
-      }
+      const q = o.exportParams ? o.exportParams() : new URLSearchParams();
+      const srt = st.sort.map((x) => x.k + ":" + x.d).join(",");
+      if (srt) q.set("sort", srt);
+      for (const [k, v] of Object.entries(st.filters)) if (v) q.set((o.filterPrefix || "f.") + k, v);
+      q.set("format", "csv"); q.set("tz", TZ);
+      await download(o.exportPath + "?" + q, (o.exportName || "export") + ".csv");
       toast("Exported " + data.total.toLocaleString() + " row" + (data.total === 1 ? "" : "s"));
     } catch (e) { toast(e.message, true); }
     finally { exportBtn.disabled = false; }
   });
   const el = h("div", { class: "data-table" }, h("div", { class: "dt-bar" }, chips, exportBtn), h("div", { class: "table-wrap" }, tableEl), pager);
 
-  const clientPage = () => {
-    const rows = clientRows();
-    return { items: rows.slice((st.page - 1) * st.size, st.page * st.size), total: rows.length };
-  };
-  function clientRows() {
-    let rows = o.rows.slice();
-    for (const [k, f] of Object.entries(st.filters)) {
-      const c = o.cols.find((x) => x.key === k); if (!c) continue;
-      rows = rows.filter((r) => {
-        const v = cellValue(c, r);
-        if (c.filter === "time") return matchTime(v, f);
-        if (c.filter === "num") return matchNum(v, f);
-        if (f.startsWith("=")) return String(v) === f.slice(1);
-        return String(Array.isArray(v) ? v.join(" ") : v).toLowerCase().includes(f.toLowerCase());
-      });
-    }
-    if (st.sort.length) {
-      const cs = st.sort.map((x) => [o.cols.find((c) => c.key === x.k), x.d === "desc" ? -1 : 1]).filter(([c]) => c);
-      rows.sort((a, b) => { for (const [c, dir] of cs) { const r = cmp(cellValue(c, a), cellValue(c, b)); if (r) return r * dir; } return 0; });
-    }
-    return rows;
-  }
-
   const load = async () => {
     save();
     const my = ++seq;
     try {
-      data = o.fetch
-        ? await o.fetch({ offset: (st.page - 1) * st.size, limit: st.size, sort: st.sort.map((x) => x.k + ":" + x.d).join(","), filters: st.filters })
-        : clientPage();
+      data = await o.fetch({ offset: (st.page - 1) * st.size, limit: st.size, sort: st.sort.map((x) => x.k + ":" + x.d).join(","), filters: st.filters });
     } catch (e) { if (my === seq) { fill(tbody, h("tr", {}, h("td", { colspan: String(o.cols.length) }, banner("danger", "Could not load", e.message)))); } return; }
     if (my !== seq) return;
     const pages = Math.max(1, Math.ceil(data.total / st.size));
@@ -727,7 +647,7 @@ function dataTable(o) {
   return {
     el,
     reload: load,
-    setRows(rows) { o.rows = rows; load(); },
+    setFilter(k, v) { if (v) st.filters[k] = v; else delete st.filters[k]; st.page = 1; resetFilterInputs(); load(); },
     get page() { return st.page; },
     get filtered() { return Object.values(st.filters).some(Boolean); },
     get sorted() { return st.sort.map((x) => x.k + ":" + x.d).join(",") !== (o.defaultSort || []).join(","); },
@@ -740,14 +660,19 @@ function dataTable(o) {
 }
 
 // serverList pages an /api list endpoint; extra() adds the page's own params.
-function serverList(path, extra) {
+// prefix: "f." (a list's columns), or "h." (the logs summary's groups).
+function serverList(path, extra, prefix = "f.") {
   return async ({ offset, limit, sort, filters }) => {
     const q = extra ? extra() : new URLSearchParams();
     q.set("offset", String(offset)); q.set("limit", String(limit));
     if (sort) q.set("sort", sort);
-    for (const [k, v] of Object.entries(filters)) if (v) q.set("f." + k, v);
+    for (const [k, v] of Object.entries(filters)) if (v) q.set(prefix + k, v);
     return api("GET", path + "?" + q);
   };
+}
+// table: one table over a list endpoint, exported by the same endpoint.
+function listTable(path, o) {
+  return dataTable({ ...o, fetch: serverList(path, o.exportParams, o.filterPrefix), exportPath: path });
 }
 
 // ---------------------------------------------------------------- table
@@ -800,10 +725,10 @@ const SINCE = [["15m", "Last 15 min"], ["1h", "Last hour"], ["24h", "Last 24 hou
 async function pageOverview() {
   const [st, dir, routes, hosts, kinds, evs] = await Promise.all([
     api("GET", "/api/status"),
-    api("GET", "/api/logs/summary?since=24h&by=direction"),
-    api("GET", "/api/logs/summary?since=24h&by=route&direction=inbound"),
-    api("GET", "/api/logs/summary?since=24h&by=host&direction=outbound"),
-    api("GET", "/api/logs/summary?since=24h&by=kind"),
+    api("GET", "/api/logs/summary?f.ts=24h..&by=direction"),
+    api("GET", "/api/logs/summary?f.ts=24h..&by=route&f.direction==inbound&limit=8"),
+    api("GET", "/api/logs/summary?f.ts=24h..&by=host&f.direction==outbound&limit=8"),
+    api("GET", "/api/logs/summary?f.ts=24h..&by=kind&limit=8"),
     api("GET", "/api/events?limit=8"),
   ]);
   const d = Object.fromEntries(dir.items.map((r) => [r.key, r]));
@@ -829,19 +754,19 @@ async function pageOverview() {
     cfgErrs.length ? banner("danger", `${cfgErrs.length} config file(s) failed validation — the previous version is still in use`,
       cfgErrs.map(([f, e]) => f + ": " + e).join("\n")) : null,
     h("div", { class: "cards" },
-      card("Inbound calls", String(d.inbound?.count || 0), "webhooks + ingest, 24h", "/logs?direction=inbound&since=24h"),
-      card("Outbound calls", String(d.outbound?.count || 0), "proxy, relay, forward, deliveries", "/logs?direction=outbound&since=24h"),
-      card("Errors", String(errs), "status ≥ 400 or level error", "/logs?status=error&since=24h"),
-      card("Pending deliveries", String(st.deliveries.pending + st.deliveries.inflight), "queued or in flight", "/deliveries?status=pending"),
+      card("Inbound calls", String(d.inbound?.count || 0), "webhooks + ingest, 24h", "/logs?f.direction==inbound&f.ts=24h.."),
+      card("Outbound calls", String(d.outbound?.count || 0), "proxy, relay, forward, deliveries", "/logs?f.direction==outbound&f.ts=24h.."),
+      card("Errors", String(errs), "status ≥ 400 or level error", "/logs?f.status=>=400&f.ts=24h.."),
+      card("Pending deliveries", String(st.deliveries.pending + st.deliveries.inflight), "queued or in flight", "/deliveries?f.status==pending"),
       card("Dead letters", String(st.deliveries.dead + st.deliveries.failed), "need attention", "/deliveries?view=board"),
-      card("Active tunnels", String(st.active_tunnels), "CONNECT sessions", "/logs?kind=proxy_connect")),
+      card("Active tunnels", String(st.active_tunnels), "CONNECT sessions", "/logs?f.kind==proxy_connect")),
     h("div", { class: "grid-2" },
       bars("Top inbound routes", routes.items, "No inbound calls yet."),
       bars("Top outbound hosts", hosts.items, "No outbound calls yet."),
       bars("Activity by kind", kinds.items, "No activity yet."),
       h("div", { class: "panel" }, h("h2", {}, "Recent events"),
         evs.items.length ? evs.items.map((ev) => h("div", { class: "bar-row event-row" },
-          link("/events?q=" + encodeURIComponent(ev.id), h("span", { class: "key" }, eventKey(ev))),
+          link("/events?f.id==" + encodeURIComponent(ev.id), h("span", { class: "key" }, eventKey(ev))),
           h("span", { class: "name" }, ev.path), statusLozenge(ev.status))) : h("div", { class: "muted" }, "No events yet."))));
   return {
     onLive(topic) { if (topic === "events") { clearTimeout(this.t); this.t = setTimeout(() => route(), 1500); } },
@@ -885,21 +810,8 @@ function payloadView(p, masked, l) {
   return out;
 }
 
-// legacyFilters turns old-style links (?route=x&status=y) into column filters.
-function legacyFilters(map) {
-  const q = new URLSearchParams(location.search);
-  const out = {};
-  for (const [k, fn] of Object.entries(map)) {
-    const v = q.get(k);
-    if (v) { const [col, val] = fn(v); out[col] = val; q.delete(k); }
-  }
-  if (Object.keys(out).length) { const qs = q.toString(); history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "")); }
-  return out;
-}
-const exact = (col) => (v) => [col, "=" + v];
-
 async function pageEvents() {
-  const initialFilters = legacyFilters({ route: exact("route"), source: exact("source"), status: exact("status"), since: (v) => ["ts", v + ".."] });
+  const initialFilters = {};
   const defaults = { q: "" };
   const f = queryState(defaults);
   const routes = await routeOptions();
@@ -916,13 +828,12 @@ async function pageEvents() {
     { key: "body_size", label: "Size", num: true, sort: true, filter: "num", render: (e) => bytes(e.body_size) },
     { key: "source_ip", label: "From", sort: true, filter: "text", render: (e) => h("span", { class: "mono" }, e.source_ip || "—") },
   ];
-  const t = dataTable({
-    cols, initialFilters, defaultSort: ["ts:desc"], pageSize: 25,
-    fetch: serverList("/api/events", () => { const q = new URLSearchParams(); if (f.q) q.set("q", f.q); return q; }),
-    exportPath: "/api/events", exportName: "events", exportParams: () => { const q = new URLSearchParams(); if (f.q) q.set("q", f.q); return q; },
+  const t = listTable("/api/events", {
+    cols, initialFilters, defaultSort: ["ts:desc"], pageSize: 25, exportName: "events",
+    exportParams: () => { const q = new URLSearchParams(); if (f.q) q.set("q", f.q); return q; },
     onRow: (e) => showEvent(e.id),
     empty: ["No events", "Calls to /hooks/<id> and ingest paths appear here."],
-    onDraw: (d) => { if (f.q && d.items.length === 1 && d.items[0].id === f.q) showEvent(f.q); },
+    onDraw: (d) => { if (d.items.length === 1 && t.filtered && (t.query().get("f.id") || "") === "=" + d.items[0].id) showEvent(d.items[0].id); },
   });
   page("Events", {
     desc: "Every inbound call (webhook or ingest), stored before it is acknowledged. Filter any column, sort by several (Shift+click), open one to see its body, headers and deliveries.",
@@ -941,8 +852,8 @@ async function pageEvents() {
 }
 
 async function routeOptions() {
-  const [w, i] = await Promise.all([api("GET", "/api/webhooks"), api("GET", "/api/ingest")]);
-  return [...w.map((x) => x.id), ...i.map((x) => x.id)].sort();
+  const [w, i] = await Promise.all([api("GET", "/api/webhooks?limit=500"), api("GET", "/api/ingest?limit=500")]);
+  return [...w.items.map((x) => x.id), ...i.items.map((x) => x.id)].sort();
 }
 
 async function showEvent(id) {
@@ -985,7 +896,7 @@ function retryButton(d, after) {
 // ---------------------------------------------------------------- deliveries
 
 async function pageDeliveries() {
-  const initialFilters = legacyFilters({ route: exact("route"), status: exact("status") });
+  const initialFilters = {};
   const defaults = { view: "list" };
   const f = queryState(defaults);
   const routes = await routeOptions();
@@ -1029,7 +940,7 @@ async function pageDeliveries() {
   };
   if (f.view === "board") { await drawBoard(); }
   else {
-    t = dataTable({ cols, initialFilters, defaultSort: ["created_at:desc"], pageSize: 25, fetch: serverList("/api/deliveries"), onRow: open, exportPath: "/api/deliveries", exportName: "deliveries",
+    t = listTable("/api/deliveries", { cols, initialFilters, defaultSort: ["created_at:desc"], pageSize: 25, onRow: open, exportName: "deliveries",
       empty: ["No deliveries", "Deliveries are created for every event target."] });
     fill(body, t.el);
   }
@@ -1062,10 +973,9 @@ async function pageDeliveries() {
 const KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
 
 async function pageLogs() {
-  const initialFilters = legacyFilters({ kind: exact("kind"), route: exact("route"), client: exact("client"), host: exact("host"),
-    source_ip: exact("source_ip"), status: (v) => ["status", v === "error" ? ">=400" : v], since: (v) => ["ts", v + ".."] });
-  if (!Object.keys(initialFilters).length && !location.search.includes("f.ts")) initialFilters.ts = "1h..";
-  const defaults = { view: "list", direction: "", level: "", q: "", by: "kind" };
+  // a link that sets no filter opens the last hour
+  const initialFilters = [...new URLSearchParams(location.search).keys()].some((k) => k.startsWith("f.")) ? {} : { ts: "1h.." };
+  const defaults = { view: "list", level: "", q: "", by: "kind" };
   const f = queryState(defaults);
   const cols = [
     { key: "ts", label: "Time", time: true, sort: true, filter: "time", render: (l) => when(l.ts) },
@@ -1091,7 +1001,7 @@ async function pageLogs() {
     openDetail("#" + l.id, l.msg,
       h("div", { class: "toolbar" }, lozenge(l.level, STATUS_KIND[l.level]), dirTag(l.direction), h("span", { class: "mono" }, l.kind)),
       meta,
-      l.attrs && l.attrs.event_id ? h("p", {}, link("/events?q=" + encodeURIComponent(l.attrs.event_id), "Open event " + l.attrs.event_id)) : null,
+      l.attrs && l.attrs.event_id ? h("p", {}, link("/events?f.id==" + encodeURIComponent(l.attrs.event_id), "Open event " + l.attrs.event_id)) : null,
       payloadEl,
       l.attrs ? [h("h3", {}, "Attributes"), h("pre", { class: "code" }, JSON.stringify(l.attrs, null, 2))] : null);
     if (!l.has_payload) return;
@@ -1102,20 +1012,34 @@ async function pageLogs() {
   };
   const pageParams = () => {
     const q = new URLSearchParams();
-    for (const k of ["direction", "level", "q"]) if (f[k]) q.set(k, f[k]);
+    for (const k of ["level", "q"]) if (f[k]) q.set(k, f[k]);
     return q;
+  };
+  // the direction toggle is the list's f.direction filter, in either view
+  const direction = () => (new URLSearchParams(location.search).get("f.direction") || "").replace(/^=/, "");
+  const setDirection = (v) => {
+    const q = new URLSearchParams(location.search);
+    if (v) q.set("f.direction", "=" + v); else q.delete("f.direction");
+    q.delete("page");
+    history.replaceState(null, "", location.pathname + "?" + q); route();
   };
   const body = h("div", {});
   let t = null;
-  const drawSummary = async () => {
+  // the summary groups the rows the list's filters pick (f.*); its own
+  // table filters, sorts, pages and exports the groups (h.*) on the agent
+  const rowParams = () => {
     const q = pageParams();
     for (const [k, v] of new URLSearchParams(location.search)) if (k.startsWith("f.")) q.set(k, v);
     for (const [k, v] of Object.entries(initialFilters)) if (!q.has("f." + k)) q.set("f." + k, v);
     q.set("by", f.by);
-    const r = await api("GET", "/api/logs/summary?" + q);
-    const rows = r.items, max = rows.length ? rows[0].count : 1;
+    return q;
+  };
+  const drawSummary = async () => {
+    let max = 1;
+    const groups = serverList("/api/logs/summary", rowParams, "h.");
     const st = dataTable({
-      rows, pageSize: 25, defaultSort: ["count:desc"], exportName: "logs-summary-by-" + f.by,
+      fetch: async (p) => { const d = await groups(p); max = Math.max(1, ...d.items.map((x) => x.count)); return d; },
+      exportPath: "/api/logs/summary", id: "sum", pageSize: 25, defaultSort: ["count:desc"], exportName: "logs-summary-by-" + f.by, filterPrefix: "h.", exportParams: rowParams,
       cols: [
         { key: "key", label: f.by, sort: true, filter: "text", render: (x) => h("div", {}, h("div", {}, x.key || "—"),
           (() => { const b = h("i", {}); b.style.width = Math.max(2, (x.count / max) * 100) + "%"; return h("div", { class: "bar" }, b); })()) },
@@ -1129,6 +1053,7 @@ async function pageLogs() {
         const col = cols.find((c) => c.key === f.by);
         if (!col || !col.filter) return;
         const q = new URLSearchParams(location.search);
+        for (const k of [...q.keys()]) if (k.startsWith("sum.")) q.delete(k);
         q.set("f." + f.by, col.filter === "num" ? String(x.key) : "=" + x.key); q.delete("view"); q.delete("by");
         history.replaceState(null, "", location.pathname + "?" + q); route();
       },
@@ -1138,7 +1063,7 @@ async function pageLogs() {
   };
   if (f.view === "summary") await drawSummary();
   else {
-    t = dataTable({ cols, initialFilters, defaultSort: ["ts:desc"], pageSize: 50, fetch: serverList("/api/logs", pageParams), onRow: showLog, exportPath: "/api/logs", exportName: "logs", exportParams: pageParams,
+    t = listTable("/api/logs", { cols, initialFilters, defaultSort: ["ts:desc"], pageSize: 50, onRow: showLog, exportName: "logs", exportParams: pageParams,
       empty: ["No log entries", "Try a wider time range or fewer filters."] });
     fill(body, t.el);
   }
@@ -1150,7 +1075,7 @@ async function pageLogs() {
   },
     h("div", { class: "toolbar" },
       seg([["list", "List"], ["summary", "Summary"]], f.view, (v) => { f.view = v; pushQuery(f, defaults); route(); }),
-      seg([["", "All"], ["inbound", "↓ Incoming"], ["outbound", "↑ Outgoing"]], f.direction, (v) => setPage("direction", v)),
+      seg([["", "All"], ["inbound", "↓ Incoming"], ["outbound", "↑ Outgoing"]], direction(), setDirection),
       select([["", "Any level"], ["info", "Info+"], ["warn", "Warn+"], ["error", "Error"]], f.level, (v) => setPage("level", v), "Minimum level"),
       h("input", { type: "search", placeholder: "Search message, URL, attributes…", value: f.q, "aria-label": "Search", onchange: (e) => setPage("q", e.target.value) }),
       f.view === "summary" ? select([["kind", "Group by kind"], ["direction", "Group by direction"], ["route", "Group by route"],
@@ -1230,12 +1155,12 @@ const RES = {
     ] }, ...ROUTE_FIELDS],
     cols: [
       { key: "id", label: "ID", sort: true, filter: "text", render: (w) => h("span", { class: "cell-flex" }, avatar(w.id, true), h("span", { class: "key" }, w.id)) },
-      { key: "status", label: "Status", v: (w) => w.disabled ? "disabled" : "active", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (w) => w.disabled ? lozenge("disabled") : lozenge("active", "success") },
-      { key: "mode", label: "Mode", v: (w) => w.async ? "async" : "sync", sort: true, filter: [["sync", "sync"], ["async", "async"]], render: (w) => lozenge(w.async ? "async" : "sync", w.async ? "purple" : "") },
+      { key: "status", label: "Status", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (w) => w.disabled ? lozenge("disabled") : lozenge("active", "success") },
+      { key: "mode", label: "Mode", sort: true, filter: [["sync", "sync"], ["async", "async"]], render: (w) => lozenge(w.async ? "async" : "sync", w.async ? "purple" : "") },
       { key: "target", label: "Target", sort: true, filter: "text", render: (w) => h("span", { class: "mono", title: w.target }, w.target) },
-      { key: "mirrors", label: "Mirrors", num: true, v: (w) => (w.mirrors || []).length, sort: true, filter: "num", render: (w) => String((w.mirrors || []).length) },
-      { key: "allowed_ips", label: "Allowed IPs", v: sendersText, sort: true, filter: "text", render: (w) => sendersCell(w) },
-      { key: "auth", label: "Auth", v: authText, sort: true, filter: "text", render: (w) => authSummary(w) },
+      { key: "mirrors", label: "Mirrors", num: true, sort: true, filter: "num", render: (w) => String((w.mirrors || []).length) },
+      { key: "allowed_ips", label: "Allowed IPs", sort: true, filter: "text", render: (w) => sendersCell(w) },
+      { key: "auth", label: "Auth", sort: true, filter: "text", render: (w) => authSummary(w) },
       { key: "description", label: "Description", sort: true, filter: "text", render: (w) => w.description || "" },
       { key: "created_at", label: "Created", time: true, sort: true, filter: "time", render: (w) => when(w.created_at) },
       { key: "updated_at", label: "Updated", time: true, sort: true, filter: "time", render: (w) => when(w.updated_at) },
@@ -1247,7 +1172,7 @@ const RES = {
         ["Inbound auth", authSummary(w)], ["Target auth", w.target_auth ? w.target_auth.type : "none"],
         ["Retries", String(w.max_retries)], ["Timeout", w.timeout_sec + " s"], ["Description", w.description || null]]),
     ],
-    related: (w) => "/deliveries?route=" + encodeURIComponent(w.id),
+    related: (w) => "/deliveries?f.route==" + encodeURIComponent(w.id),
   },
   ingest: {
     path: "/ingest", api: "/api/ingest", idKey: "id", title: "Ingest rules", singular: "ingest rule", icon: "route",
@@ -1270,14 +1195,14 @@ const RES = {
     ] }, ...ROUTE_FIELDS],
     cols: [
       { key: "id", label: "ID", sort: true, filter: "text", render: (r) => h("span", { class: "cell-flex" }, avatar(r.id, true), h("span", { class: "key" }, r.id)) },
-      { key: "status", label: "Status", v: (r) => r.disabled ? "disabled" : "active", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (r) => r.disabled ? lozenge("disabled") : lozenge("active", "success") },
-      { key: "priority", label: "Priority", num: true, v: (r) => r.priority || 0, sort: true, filter: "num", render: (r) => String(r.priority || 0) },
-      { key: "match", label: "Match", v: (r) => r.match.type + " " + r.match.value, sort: true, filter: "text", render: (r) => h("span", {}, lozenge(r.match.type), " ", h("span", { class: "mono" }, r.match.value)) },
+      { key: "status", label: "Status", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (r) => r.disabled ? lozenge("disabled") : lozenge("active", "success") },
+      { key: "priority", label: "Priority", num: true, sort: true, filter: "num", render: (r) => String(r.priority || 0) },
+      { key: "match", label: "Match", sort: true, filter: "text", render: (r) => h("span", {}, lozenge(r.match.type), " ", h("span", { class: "mono" }, r.match.value)) },
       { key: "vendor", label: "Vendor", sort: true, filter: "text", render: (r) => r.vendor || "" },
       { key: "event_type", label: "Event type", sort: true, filter: "text", render: (r) => r.event_type || "" },
-      { key: "targets", label: "Targets", num: true, v: (r) => r.targets.length, csv: (r) => r.targets.join(" "), sort: true, filter: "num", render: (r) => String(r.targets.length) },
-      { key: "allowed_ips", label: "Allowed IPs", v: sendersText, sort: true, filter: "text", render: (r) => sendersCell(r) },
-      { key: "auth", label: "Auth", v: authText, sort: true, filter: "text", render: (r) => authSummary(r) },
+      { key: "targets", label: "Targets", num: true, sort: true, filter: "num", render: (r) => String(r.targets.length) },
+      { key: "allowed_ips", label: "Allowed IPs", sort: true, filter: "text", render: (r) => sendersCell(r) },
+      { key: "auth", label: "Auth", sort: true, filter: "text", render: (r) => authSummary(r) },
       { key: "created_at", label: "Created", time: true, sort: true, filter: "time", render: (r) => when(r.created_at) },
       { key: "updated_at", label: "Updated", time: true, sort: true, filter: "time", render: (r) => when(r.updated_at) },
     ],
@@ -1285,7 +1210,7 @@ const RES = {
       ["Event type", r.event_type || null], ["Targets", r.targets.join("\n")], ["Ack", `${r.response.status} ${r.response.content_type}`],
       ["Ack body", h("span", { class: "mono" }, r.response.body)], ["Allowed IPs", sendersView(r)],
       ["Inbound auth", authSummary(r)], ["Retries", String(r.max_retries)]])],
-    related: (r) => "/events?route=" + encodeURIComponent(r.id),
+    related: (r) => "/events?f.route==" + encodeURIComponent(r.id),
   },
   profiles: {
     path: "/profiles", api: "/api/profiles", idKey: "name", title: "Forward profiles", singular: "profile", icon: "send",
@@ -1303,9 +1228,9 @@ const RES = {
     cols: [
       { key: "name", label: "Name", sort: true, filter: "text", render: (p) => h("span", { class: "cell-flex" }, avatar(p.name, true), h("span", { class: "key" }, p.name)) },
       { key: "base_url", label: "Base URL", sort: true, filter: "text", render: (p) => h("span", { class: "mono" }, p.base_url) },
-      { key: "headers", label: "Injected headers", v: (p) => Object.keys(p.headers || {}).join(", "), sort: true, filter: "text", render: (p) => Object.keys(p.headers || {}).join(", ") || h("span", { class: "muted" }, "none") },
-      { key: "clients", label: "Clients", v: (p) => (p.clients || []).join(", ") || "all", sort: true, filter: "text", render: (p) => (p.clients || []).join(", ") || "all" },
-      { key: "allowed_methods", label: "Methods", v: (p) => (p.allowed_methods || []).join(", ") || "any", sort: true, filter: "text", render: (p) => (p.allowed_methods || []).join(", ") || "any" },
+      { key: "headers", label: "Injected headers", sort: true, filter: "text", render: (p) => Object.keys(p.headers || {}).join(", ") || h("span", { class: "muted" }, "none") },
+      { key: "clients", label: "Clients", sort: true, filter: "text", render: (p) => (p.clients || []).join(", ") || "all" },
+      { key: "allowed_methods", label: "Methods", sort: true, filter: "text", render: (p) => (p.allowed_methods || []).join(", ") || "any" },
       { key: "created_at", label: "Created", time: true, sort: true, filter: "time", render: (p) => when(p.created_at) },
       { key: "updated_at", label: "Updated", time: true, sort: true, filter: "time", render: (p) => when(p.updated_at) },
     ],
@@ -1313,12 +1238,10 @@ const RES = {
       ["Clients", (p.clients || []).join(", ") || "all"], ["Methods", (p.allowed_methods || []).join(", ") || "any"],
       ["Timeout", p.timeout_sec ? p.timeout_sec + " s" : "default"], ["Description", p.description || null]]),
       h("h3", {}, "Usage"), h("pre", { class: "code" }, `curl -X POST http://<agent>:8080/forward \\\n  -H "X-Agent-Key: <client token>" \\\n  -d '{"profile":"${p.name}","method":"GET","path":"/..."}'`)],
-    related: (p) => "/logs?kind=forward&route=" + encodeURIComponent(p.name),
+    related: (p) => "/logs?f.kind==forward&f.route==" + encodeURIComponent(p.name),
   },
 };
 
-function authText(o) { const a = o.auth || {}; return [a.token && "token", a.basic && "basic", a.hmac && "hmac"].filter(Boolean).join(", ") || "none"; }
-function sendersText(o) { const l = senderList(o); return l.length ? l.join(", ") : "private only (default)"; }
 function authSummary(o) {
   const a = o.auth || {};
   const parts = [a.token && "token", a.basic && "basic", a.hmac && "hmac"].filter(Boolean);
@@ -1326,16 +1249,14 @@ function authSummary(o) {
 }
 
 async function pageResources(res) {
-  const items = await api("GET", res.api);
   const p = page(res.title, {
     desc: res.desc,
     actions: isEditor() ? h("button", { class: "btn primary", onclick: () => editResource(res, null) }, icon("plus"), "Create " + res.singular) : null,
   }, viewerNote(),
-    dataTable({ cols: res.cols, rows: items, onRow: (it) => showResource(res, it), defaultSort: [res.idKey + ":asc"], exportName: res.path.slice(1),
+    listTable(res.api, { cols: res.cols, onRow: (it) => showResource(res, it), defaultSort: [res.idKey + ":asc"], exportName: res.path.slice(1),
       empty: ["No " + res.title.toLowerCase() + " yet", "They are stored as JSON files in the dynamic directory."] }).el);
   const want = new URLSearchParams(location.search).get("id"); // e.g. from the Access page
-  const it = want && items.find((x) => x[res.idKey] === want);
-  if (it) setTimeout(() => showResource(res, it), 0);
+  if (want) api("GET", res.api + "/" + encodeURIComponent(want)).then((it) => showResource(res, it), (e) => toast(e.message, true));
   return { el: p };
 }
 
@@ -1501,7 +1422,7 @@ async function pageProxy() {
   const p = await api("GET", "/api/proxy");
   const clientCols = [
     { key: "name", label: "Client", sort: true, filter: "text", render: (c) => h("span", { class: "cell-flex" }, avatar(c.name, true), h("span", {}, c.name)) },
-    { key: "status", label: "Status", v: (c) => c.disabled ? "disabled" : "active", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (c) => c.disabled ? lozenge("disabled") : lozenge("active", "success") },
+    { key: "status", label: "Status", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (c) => c.disabled ? lozenge("disabled") : lozenge("active", "success") },
     { key: "token", label: "Token", render: (c) => h("span", { class: "mono" }, c.token) },
     { key: "created_at", label: "Created", time: true, sort: true, filter: "time", render: (c) => when(c.created_at) },
     { key: "updated_at", label: "Updated", time: true, sort: true, filter: "time", render: (c) => when(c.updated_at) },
@@ -1565,7 +1486,7 @@ async function pageProxy() {
       h("div", { class: "panel" }, h("h2", {}, "How to connect"),
         h("pre", { class: "code" }, "export HTTPS_PROXY=http://any:<TOKEN>@<agent>:8080\n\n# or your request unchanged, with the agent in front of the URL\ncurl -X POST http://<agent>:8080/relay/https://api.example.com/x \\\n  -H 'X-Agent-Key: <TOKEN>' -H 'Content-Type: application/json' -d '{\"a\":1}'\n\n# or the JSON relay\ncurl -X POST http://<agent>:8080/forward \\\n  -H 'X-Agent-Key: <TOKEN>' \\\n  -d '{\"method\":\"GET\",\"url\":\"https://api.example.com/x\"}'"))),
     h("h2", {}, "Clients"),
-    dataTable({ id: "clients", cols: clientCols, rows: p.clients, defaultSort: ["name:asc"], exportName: "proxy-clients",
+    listTable("/api/proxy/clients", { id: "clients", cols: clientCols, defaultSort: ["name:asc"], exportName: "proxy-clients",
       empty: ["No clients", "Create one to let applications use the proxy."] }).el);
   return { el };
 }
@@ -1594,11 +1515,11 @@ async function pageAccess() {
   const routeCols = [
     { key: "source", label: "Type", sort: true, filter: [["webhook", "webhook"], ["ingest", "ingest"]], render: (r) => lozenge(r.source) },
     { key: "id", label: "Route", sort: true, filter: "text", render: (r) => h("span", { class: "key" }, r.id) },
-    { key: "allowed_ips", label: "Who can call it", v: (r) => r.default ? "private only (default)" : r.allowed_ips.join(", "), sort: true, filter: "text",
+    { key: "allowed_ips", label: "Who can call it", sort: true, filter: "text",
       render: (r) => r.default ? h("span", {}, lozenge("private only", "warn"), " restricted default")
         : r.allowed_ips.includes("*") ? lozenge("anyone", r.auth ? "" : "danger") : rules(r.allowed_ips) },
-    { key: "auth", label: "Auth", v: (r) => r.auth ? "required" : "none", sort: true, filter: [["required", "required"], ["none", "none"]], render: (r) => r.auth ? lozenge("required", "success") : lozenge("none") },
-    { key: "status", label: "Status", v: (r) => r.disabled ? "disabled" : "active", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (r) => r.disabled ? lozenge("disabled") : lozenge("active", "success") },
+    { key: "auth", label: "Auth", sort: true, filter: [["required", "required"], ["none", "none"]], render: (r) => r.auth ? lozenge("required", "success") : lozenge("none") },
+    { key: "status", label: "Status", sort: true, filter: [["active", "active"], ["disabled", "disabled"]], render: (r) => r.disabled ? lozenge("disabled") : lozenge("active", "success") },
     { key: "updated_at", label: "Updated", time: true, sort: true, filter: "time", render: (r) => when(r.updated_at) },
   ];
   const openRoute = (r) => navigate((r.source === "webhook" ? "/webhooks" : "/ingest") + "?id=" + encodeURIComponent(r.id));
@@ -1643,7 +1564,7 @@ async function pageAccess() {
         : "No reverse proxy is trusted, so the connecting address is what is checked.", true),
     h("h2", {}, "Webhooks & ingest rules"),
     h("p", { class: "help" }, "Each route has its own Allowed IPs (allowed_ips, or source_cidrs, in its file). Without any, only loopback and private networks may call it."),
-    dataTable({ id: "routes", cols: routeCols, rows: a.routes, onRow: openRoute, pageSize: 10, defaultSort: ["source:desc", "id:asc"], exportName: "route-access",
+    listTable("/api/access/routes", { id: "routes", cols: routeCols, onRow: openRoute, pageSize: 10, defaultSort: ["source:desc", "id:asc"], exportName: "route-access",
       empty: ["No webhooks or ingest rules", "Create one to set who can call it."] }).el,
     h("div", { class: "grid-2 mt" }, lists.map(panel)),
     h("div", { class: "grid-2 mt" },

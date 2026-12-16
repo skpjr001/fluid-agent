@@ -288,7 +288,7 @@ fluid-agent logs -by host -direction outbound -since 7d      # summary table
 fluid-agent logs -json -limit 1000 | jq .
 ```
 
-The same filters are available at `GET /api/logs` and `GET /api/logs/summary?by=kind|direction|route|client|host|status|source_ip|level|method`, and in the console's Logs page (list + summary, live updates).
+The same filters are available at `GET /api/logs` (`level=` for a minimum level, `q=` to search, `f.<column>` for the rest: see [Tables](#tables-column-filters-multi-column-sort-paging-csv)) and `GET /api/logs/summary?by=kind|direction|route|client|host|status|source_ip|level|method`, and in the console's and the app's Logs page (list + summary, live updates).
 
 ### Full request and response of every API call
 
@@ -310,9 +310,9 @@ Every logged API call also stores what went over the wire, **in full**: request 
 
 ### Tables: column filters, multi-column sort, paging, CSV
 
-Every table in the console (events, deliveries, logs, webhooks, ingest rules, profiles, proxy clients, access) has a filter under each column, sorting by several columns (click a header, Shift+click to add one), page sizes from 10 to 200 with first/previous/next/last, page numbers and jump-to-page, and **Export CSV** of every row that matches the current search, filters and sort. Dates and times are shown in your browser's time zone (named in the column header); the tooltip gives the UTC time.
+Every list in the API answers to one contract, and the console and the [Fluid Agent app](native/README.md) use only it: filtering, sorting and paging run in the agent, so both show the same rows and export the same CSV. Every table in the console (events, deliveries, logs, webhooks, ingest rules, profiles, proxy clients, access) has a filter under each column, sorting by several columns (click a header, Shift+click to add one), page sizes from 10 to 200 with first/previous/next/last, page numbers and jump-to-page, and **Export CSV** of every row that matches the current search, filters and sort. Dates and times are shown in your browser's time zone (named in the column header); the tooltip gives the UTC time.
 
-The list APIs take the same parameters:
+The list endpoints are `GET /api/events`, `/api/deliveries`, `/api/logs`, `/api/logs/summary`, `/api/webhooks`, `/api/ingest`, `/api/profiles`, `/api/proxy/clients` and `/api/access/routes`. Each takes the same parameters and answers `{"items": […], "total": n, "offset": n, "limit": n, "sort": […]}`; an unknown column, filter or sort is a `400`:
 
 ```bash
 curl -H "$A" "$API/logs?f.kind==delivery&f.status=5xx&f.ts=24h..&sort=duration_ms:desc,ts:desc&offset=50&limit=50"
@@ -322,10 +322,15 @@ curl -H "$A" -o events.csv "$API/events?format=csv&tz=Asia/Kolkata&f.status==fai
 
 | Parameter | Meaning |
 |---|---|
+| `q=text` | search (events: path, vendor and event type; logs: message, URL and attributes) |
 | `f.<column>=value` | text columns: contains (case-insensitive), `=value` for exact; number columns: `500`, `5xx`, `>=400`, `<100`, `200-299`; time columns: `from..to` (RFC3339 or `1h`, `7d` ago), `>=…`, `<…` |
 | `sort=col:desc,col2:asc` | multi-column sort |
 | `offset`, `limit` | paging (limit up to 500); the response has `total` |
-| `format=csv&tz=<IANA zone>` | CSV of every matching row (up to 100,000), times in that zone; cells starting with `= + - @` are prefixed with `'` so spreadsheets do not run them as formulas |
+| `format=csv&tz=<zone>` | CSV of every matching row (up to 100,000; `offset` and `limit` are ignored), times in that zone (an IANA name, `UTC`, or an offset such as `+05:30`); cells starting with `= + - @` are prefixed with `'` so spreadsheets do not run them as formulas |
+| `level=warn` | logs and the logs summary: this level and above |
+| `by=route` | logs summary: the column to group by. `f.*`, `q` and `level` pick the log rows; `h.<column>` filters the groups (`key`, `count`, `errors`, `avg_ms`, `bytes_out`, `last_seen`), and `sort`, `offset` and `limit` apply to the groups (default `count:desc`) |
+
+The columns are the ones the console shows: events `id ts source route method path vendor event_type status body_size source_ip`; deliveries `id status route target mode attempts last_status last_error created_at updated_at next_at`; logs `ts level direction kind route client method status duration_ms source_ip host msg`; webhooks `id status mode target mirrors allowed_ips auth description created_at updated_at`; ingest rules `id status priority match vendor event_type targets allowed_ips auth created_at updated_at`; profiles `name base_url headers clients allowed_methods created_at updated_at`; proxy clients `name status created_at updated_at`; route access `source id allowed_ips auth status updated_at`.
 
 ## Console and API
 
@@ -340,7 +345,9 @@ curl -H "$A" $API/whoami
 curl -H "$A" -X POST $API/webhooks -d '{"id":"razorpay-dev","target":"https://dev.internal/cb","async":true,
   "auth":{"hmac":{"header":"X-Razorpay-Signature","secret":"…"}}}'
 curl -H "$A" -X PATCH $API/webhooks/razorpay-dev -d '{"disabled":true}'
-curl -H "$A" "$API/events?route=razorpay-dev&status=failed"
+curl -H "$A" "$API/events?f.route==razorpay-dev&f.status==failed&sort=ts:desc"
+curl -H "$A" "$API/proxy/clients?f.status==active"                # tokens masked
+curl -H "$A" "$API/access/routes?f.auth==none"                     # who may call each webhook and ingest rule
 curl -H "$A" -X POST $API/proxy/clients -d '{"name":"ci"}'          # returns the generated token once
 curl -H "$A" -N "$API/stream?topics=logs,events,deliveries"        # SSE
 curl -H "$A" http://127.0.0.1:9000/metrics                         # Prometheus

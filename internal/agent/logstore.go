@@ -536,12 +536,12 @@ func derefInt(n *int64) int64 {
 
 // SummaryRow is one group in a log summary.
 type SummaryRow struct {
-	Key         string  `json:"key"`
-	Count       int64   `json:"count"`
-	Errors      int64   `json:"errors"` // status >= 400 or level error
-	AvgMs       float64 `json:"avg_ms"`
-	BytesOut    int64   `json:"bytes_out"`
-	LastSeenISO string  `json:"last_seen"`
+	Key      string    `json:"key"`
+	Count    int64     `json:"count"`
+	Errors   int64     `json:"errors"` // status >= 400 or level error
+	AvgMs    float64   `json:"avg_ms"`
+	BytesOut int64     `json:"bytes_out"`
+	LastSeen time.Time `json:"last_seen"`
 }
 
 var summaryColumns = map[string]string{
@@ -563,7 +563,7 @@ func SummarizeLogs(ctx context.Context, db *database.DB, q LogQuery, by string) 
 	rows, err := db.QueryContext(ctx, `SELECT COALESCE(CAST(`+col+` AS TEXT), ''), COUNT(*),
 		SUM(CASE WHEN status >= 400 OR level = 'error' THEN 1 ELSE 0 END),
 		COALESCE(AVG(duration_ms), 0), COALESCE(SUM(bytes_out), 0), MAX(ts)
-		FROM logs`+where+` GROUP BY 1 ORDER BY 2 DESC LIMIT 200`, args...)
+		FROM logs`+where+` GROUP BY 1 ORDER BY 2 DESC LIMIT 10000`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +575,7 @@ func SummarizeLogs(ctx context.Context, db *database.DB, q LogQuery, by string) 
 		if err := rows.Scan(&r.Key, &r.Count, &r.Errors, &r.AvgMs, &r.BytesOut, &last); err != nil {
 			return nil, err
 		}
-		r.LastSeenISO = time.UnixMilli(last).UTC().Format(time.RFC3339)
+		r.LastSeen = time.UnixMilli(last).UTC()
 		out = append(out, r)
 	}
 	return out, rows.Err()

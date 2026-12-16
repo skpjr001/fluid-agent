@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -79,10 +78,12 @@ func (a *Admin) Handler() http.Handler {
 
 	route("GET /api/access", false, a.getAccess)
 	route("PUT /api/access", true, a.putAccess)
+	route("GET /api/access/routes", false, a.listRouteAccess)
 	route("POST /api/access/test", false, a.testAccess)
 
 	route("GET /api/proxy", false, a.getProxy)
 	route("PUT /api/proxy", true, a.putProxy)
+	route("GET /api/proxy/clients", false, a.listClients)
 	route("POST /api/proxy/clients", true, a.createClient)
 	route("PATCH /api/proxy/clients/{name}", true, a.patchClient)
 	route("POST /api/proxy/clients/{name}/rotate", true, a.rotateClient)
@@ -217,12 +218,13 @@ func (a *Admin) schema(w http.ResponseWriter, r *http.Request) {
 
 // ---------- proxy rules & clients ----------
 
+// proxyView is the proxy's destination rules; its clients are a list of
+// their own (GET /api/proxy/clients).
 type proxyView struct {
-	Clients          []clientView `json:"clients"`
-	AllowedHosts     []string     `json:"allowed_hosts"`
-	AllowedPorts     []int        `json:"allowed_ports"`
-	AllowPrivate     bool         `json:"allow_private"`
-	PrivateAllowlist []string     `json:"private_allowlist"`
+	AllowedHosts     []string `json:"allowed_hosts"`
+	AllowedPorts     []int    `json:"allowed_ports"`
+	AllowPrivate     bool     `json:"allow_private"`
+	PrivateAllowlist []string `json:"private_allowlist"`
 }
 
 type clientView struct {
@@ -247,24 +249,39 @@ func maskToken(t string) string {
 func (a *Admin) getProxy(w http.ResponseWriter, r *http.Request) {
 	pc := a.app.store.Proxy()
 	v := proxyView{AllowedHosts: orEmpty(pc.AllowedHosts), AllowedPorts: pc.AllowedPorts,
-		AllowPrivate: pc.AllowPrivate, PrivateAllowlist: orEmpty(pc.PrivateAllowlist), Clients: []clientView{}}
-	for _, c := range pc.Clients {
-		v.Clients = append(v.Clients, viewClient(c, maskToken(c.Token)))
-	}
+		AllowPrivate: pc.AllowPrivate, PrivateAllowlist: orEmpty(pc.PrivateAllowlist)}
 	writeJSON(w, 200, v)
+}
+
+var clientList = memList[clientView]{name: "proxy-clients", id: func(c *clientView) string { return c.Name }, defaultSort: "name:asc", cols: []memCol[clientView]{
+	textCol("name", func(c *clientView) string { return c.Name }),
+	textCol("status", func(c *clientView) string { return activeText(c.Disabled) }),
+	timeCol("created_at", func(c *clientView) time.Time { return c.CreatedAt }),
+	timeCol("updated_at", func(c *clientView) time.Time { return c.UpdatedAt }),
+}}
+
+// listClients: the proxy clients, tokens masked (a token is shown in full
+// only when it is created or rotated).
+func (a *Admin) listClients(w http.ResponseWriter, r *http.Request) {
+	pc := a.app.store.Proxy()
+	out := make([]*clientView, 0, len(pc.Clients))
+	for _, c := range pc.Clients {
+		v := viewClient(c, maskToken(c.Token))
+		out = append(out, &v)
+	}
+	clientList.serve(w, r, out)
 }
 
 // ---------- access allowlists ----------
 
 type accessView struct {
-	Proxy        []string      `json:"proxy"`
-	Admin        []string      `json:"admin"`
-	Routes       []routeAccess `json:"routes"`       // per webhook / ingest rule allowed_ips
-	Default      []string      `json:"default"`      // what an omitted list means
-	ClientIP     string        `json:"client_ip"`    // the caller's address as the agent sees it
-	AdminLocked  bool          `json:"admin_locked"` // admin list is file-only
-	TrustedProxy []string      `json:"trusted_proxies"`
-	Notes        []DeployNote  `json:"notes"`
+	Proxy        []string     `json:"proxy"`
+	Admin        []string     `json:"admin"`
+	Default      []string     `json:"default"`      // what an omitted list means
+	ClientIP     string       `json:"client_ip"`    // the caller's address as the agent sees it
+	AdminLocked  bool         `json:"admin_locked"` // admin list is file-only
+	TrustedProxy []string     `json:"trusted_proxies"`
+	Notes        []DeployNote `json:"notes"`
 }
 
 type routeAccess struct {
@@ -301,9 +318,34 @@ func (a *Admin) routeAccessList() []routeAccess {
 	return out
 }
 
+var routeAccessCols = memList[routeAccess]{name: "route-access", id: func(r *routeAccess) string { return r.Source + "/" + r.ID },
+	defaultSort: "source:desc,id:asc", cols: []memCol[routeAccess]{
+		textCol("source", func(r *routeAccess) string { return r.Source }),
+		textCol("id", func(r *routeAccess) string { return r.ID }),
+		textCol("allowed_ips", func(r *routeAccess) string {
+			if r.Default {
+				return "private only (default)"
+			}
+			return strings.Join(r.AllowedIPs, ", ")
+		}),
+		textCol("auth", func(r *routeAccess) string { return map[bool]string{true: "required", false: "none"}[r.Auth] }),
+		textCol("status", func(r *routeAccess) string { return activeText(r.Disabled) }),
+		timeCol("updated_at", func(r *routeAccess) time.Time { return r.UpdatedAt }),
+	}}
+
+// listRouteAccess: who may call each webhook and ingest rule.
+func (a *Admin) listRouteAccess(w http.ResponseWriter, r *http.Request) {
+	rows := a.routeAccessList()
+	out := make([]*routeAccess, len(rows))
+	for i := range rows {
+		out[i] = &rows[i]
+	}
+	routeAccessCols.serve(w, r, out)
+}
+
 func (a *Admin) getAccess(w http.ResponseWriter, r *http.Request) {
 	ac := a.app.store.Access()
-	writeJSON(w, 200, accessView{Proxy: ac.Proxy.Allow, Admin: ac.Admin.Allow, Routes: a.routeAccessList(),
+	writeJSON(w, 200, accessView{Proxy: ac.Proxy.Allow, Admin: ac.Admin.Allow,
 		Default: defaultAllow, ClientIP: ClientIP(r, a.app.cfg.Trusted).String(), AdminLocked: true,
 		TrustedProxy: orEmpty(a.app.cfg.TrustedProxies),
 		Notes:        orEmpty(accessNotes(a.app.cfg, a.app.store.snap.Load(), a.app.env))})
@@ -507,7 +549,7 @@ type fileResource[T any] struct {
 	id      func(*T) *string
 	stamps  func(*T) (*time.Time, *time.Time)
 	secrets func(*T, bool) []secretRef // secret fields; bool = also viewer-only fields
-	extra   func(a *Admin, mux *http.ServeMux)
+	list    memList[T]                 // GET /api/<path>: columns for filters, sort and CSV
 }
 
 func deepCopy[T any](v *T) *T {
@@ -553,8 +595,7 @@ func registerCRUD[T any](a *Admin, mux *http.ServeMux, res fileResource[T]) {
 		for _, it := range items {
 			out = append(out, masked(res, it, principalOf(r).Role))
 		}
-		sort.Slice(out, func(i, j int) bool { return *res.id(out[i]) < *res.id(out[j]) })
-		writeJSON(w, 200, out)
+		res.list.serve(w, r, out)
 	})
 	h("GET "+base+"/{id}", false, func(w http.ResponseWriter, r *http.Request) {
 		it := res.get(r.PathValue("id"))
@@ -626,9 +667,6 @@ func registerCRUD[T any](a *Admin, mux *http.ServeMux, res fileResource[T]) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	if res.extra != nil {
-		res.extra(a, mux)
-	}
 }
 
 // secretRef is a labelled, settable secret inside a config object.
@@ -689,16 +727,18 @@ func webhookResource(app *App) fileResource[Webhook] {
 		id:      func(w *Webhook) *string { return &w.ID },
 		stamps:  func(w *Webhook) (*time.Time, *time.Time) { return &w.CreatedAt, &w.UpdatedAt },
 		secrets: func(w *Webhook, viewer bool) []secretRef { return routeSecrets(&w.RouteOptions, viewer) },
-		extra: func(a *Admin, mux *http.ServeMux) {
-			mux.Handle("GET /api/webhooks/{id}/deliveries", a.guard(false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				ds, next, err := a.app.outbox.ListDeliveries(r.Context(), DeliveryQuery{Route: r.PathValue("id"), Limit: queryInt(r, "limit", 50)})
-				if err != nil {
-					errJSON(w, 500, err.Error())
-					return
-				}
-				writeJSON(w, 200, map[string]any{"items": ds, "next_before_id": next})
-			})))
-		},
+		list: memList[Webhook]{name: "webhooks", id: func(w *Webhook) string { return w.ID }, defaultSort: "id:asc", cols: []memCol[Webhook]{
+			textCol("id", func(w *Webhook) string { return w.ID }),
+			textCol("status", func(w *Webhook) string { return activeText(w.Disabled) }),
+			textCol("mode", func(w *Webhook) string { return map[bool]string{true: "async", false: "sync"}[w.Async] }),
+			textCol("target", func(w *Webhook) string { return w.Target }),
+			numCol("mirrors", func(w *Webhook) int64 { return int64(len(w.Mirrors)) }),
+			textCol("allowed_ips", func(w *Webhook) string { return sendersText(&w.RouteOptions) }),
+			textCol("auth", func(w *Webhook) string { return authText(&w.RouteOptions) }),
+			textCol("description", func(w *Webhook) string { return w.Description }),
+			timeCol("created_at", func(w *Webhook) time.Time { return w.CreatedAt }),
+			timeCol("updated_at", func(w *Webhook) time.Time { return w.UpdatedAt }),
+		}},
 	}
 }
 
@@ -718,6 +758,17 @@ func profileResource(app *App) fileResource[Profile] {
 		stamps: func(p *Profile) (*time.Time, *time.Time) { return &p.CreatedAt, &p.UpdatedAt },
 		// profile headers usually hold provider credentials: always write-only
 		secrets: func(p *Profile, _ bool) []secretRef { return mapRefs("headers.", p.Headers) },
+		list: memList[Profile]{name: "profiles", id: func(p *Profile) string { return p.Name }, defaultSort: "name:asc", cols: []memCol[Profile]{
+			textCol("name", func(p *Profile) string { return p.Name }),
+			textCol("base_url", func(p *Profile) string { return p.BaseURL }),
+			textCol("headers", func(p *Profile) string { return orText(slices.Sorted(maps.Keys(p.Headers)), "none") }),
+			textCol("clients", func(p *Profile) string { return orText(p.Clients, "all") }),
+			textCol("allowed_methods", func(p *Profile) string { return orText(p.AllowedMethods, "any") }),
+			numCol("timeout_sec", func(p *Profile) int64 { return int64(p.TimeoutSec) }),
+			textCol("description", func(p *Profile) string { return p.Description }),
+			timeCol("created_at", func(p *Profile) time.Time { return p.CreatedAt }),
+			timeCol("updated_at", func(p *Profile) time.Time { return p.UpdatedAt }),
+		}},
 	}
 }
 
@@ -737,5 +788,20 @@ func ingestResource(app *App) fileResource[IngestRule] {
 		id:      func(r *IngestRule) *string { return &r.ID },
 		stamps:  func(r *IngestRule) (*time.Time, *time.Time) { return &r.CreatedAt, &r.UpdatedAt },
 		secrets: func(r *IngestRule, viewer bool) []secretRef { return routeSecrets(&r.RouteOptions, viewer) },
+		list: memList[IngestRule]{name: "ingest", id: func(r *IngestRule) string { return r.ID }, defaultSort: "id:asc", cols: []memCol[IngestRule]{
+			textCol("id", func(r *IngestRule) string { return r.ID }),
+			textCol("status", func(r *IngestRule) string { return activeText(r.Disabled) }),
+			numCol("priority", func(r *IngestRule) int64 { return int64(r.Priority) }),
+			textCol("match", func(r *IngestRule) string { return r.Match.Type + " " + r.Match.Value }),
+			textCol("vendor", func(r *IngestRule) string { return r.Vendor }),
+			textCol("event_type", func(r *IngestRule) string { return r.EventType }),
+			numCol("targets", func(r *IngestRule) int64 { return int64(len(r.Targets)) }),
+			textCol("target_urls", func(r *IngestRule) string { return strings.Join(r.Targets, ", ") }),
+			textCol("allowed_ips", func(r *IngestRule) string { return sendersText(&r.RouteOptions) }),
+			textCol("auth", func(r *IngestRule) string { return authText(&r.RouteOptions) }),
+			textCol("description", func(r *IngestRule) string { return r.Description }),
+			timeCol("created_at", func(r *IngestRule) time.Time { return r.CreatedAt }),
+			timeCol("updated_at", func(r *IngestRule) time.Time { return r.UpdatedAt }),
+		}},
 	}
 }

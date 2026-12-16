@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"math"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,25 +33,24 @@ func queryInt64(r *http.Request, k string) int64 {
 
 // ---------- events & deliveries ----------
 
+// Every list takes the same parameters (listquery.go): q, f.<column>, sort,
+// offset, limit and format=csv&tz; logs also take level (the minimum).
+
+func listLimit(r *http.Request) int { return clampLimit(queryInt(r, "limit", 100), 100) }
+
 func (a *Admin) listEvents(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	since, err := parseTimeArg(q.Get("since"))
-	if err != nil {
-		errJSON(w, 400, err.Error())
-		return
-	}
 	lp, err := eventListSpec.parse(q)
 	if err != nil {
 		errJSON(w, 400, err.Error())
 		return
 	}
-	eq := EventQuery{Route: q.Get("route"), Source: q.Get("source"), Status: q.Get("status"), Text: q.Get("q"),
-		Since: since, BeforeID: q.Get("before_id"), Limit: clampLimit(queryInt(r, "limit", 100), 100), List: lp}
+	eq := EventQuery{Text: q.Get("q"), Limit: listLimit(r), List: lp}
 	if q.Get("format") == "csv" {
 		a.exportEvents(w, r, eq)
 		return
 	}
-	evs, next, err := a.app.outbox.ListEvents(r.Context(), eq)
+	evs, _, err := a.app.outbox.ListEvents(r.Context(), eq)
 	if err != nil {
 		errJSON(w, 500, err.Error())
 		return
@@ -58,7 +60,7 @@ func (a *Admin) listEvents(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, pageJSON(evs, next, total, lp, eq.Limit))
+	writeJSON(w, 200, listPage(evs, total, lp.Offset, eq.Limit, lp.Sorts))
 }
 
 func (a *Admin) getEvent(w http.ResponseWriter, r *http.Request) {
@@ -81,13 +83,12 @@ func (a *Admin) listDeliveries(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 400, err.Error())
 		return
 	}
-	dq := DeliveryQuery{Route: q.Get("route"), Status: q.Get("status"), EventID: q.Get("event_id"),
-		BeforeID: queryInt64(r, "before_id"), Limit: clampLimit(queryInt(r, "limit", 100), 100), List: lp}
+	dq := DeliveryQuery{Limit: listLimit(r), List: lp}
 	if q.Get("format") == "csv" {
 		a.exportDeliveries(w, r, dq)
 		return
 	}
-	ds, next, err := a.app.outbox.ListDeliveries(r.Context(), dq)
+	ds, _, err := a.app.outbox.ListDeliveries(r.Context(), dq)
 	if err != nil {
 		errJSON(w, 500, err.Error())
 		return
@@ -97,7 +98,7 @@ func (a *Admin) listDeliveries(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, pageJSON(ds, next, total, lp, dq.Limit))
+	writeJSON(w, 200, listPage(ds, total, lp.Offset, dq.Limit, lp.Sorts))
 }
 
 func (a *Admin) retryDelivery(w http.ResponseWriter, r *http.Request) {
@@ -124,31 +125,16 @@ func (a *Admin) retryDead(w http.ResponseWriter, r *http.Request) {
 
 // ---------- logs ----------
 
-func logQueryFrom(r *http.Request) (LogQuery, error) {
-	q := r.URL.Query()
-	lq := LogQuery{Direction: q.Get("direction"), Level: q.Get("level"), Client: q.Get("client"), Route: q.Get("route"),
-		Host: q.Get("host"), SourceIP: q.Get("source_ip"), Status: q.Get("status"), Text: q.Get("q"),
-		BeforeID: queryInt64(r, "before_id"), Limit: clampLimit(queryInt(r, "limit", 100), 100)}
+func logQueryFrom(r *http.Request) (LogQuery, error) { return logQueryOf(r.URL.Query(), listLimit(r)) }
+
+func logQueryOf(q url.Values, limit int) (LogQuery, error) {
+	lq := LogQuery{Level: q.Get("level"), Text: q.Get("q"), Limit: limit}
+	if lq.Level != "" && !slices.Contains(levelOrder, lq.Level) {
+		return lq, fmt.Errorf("level must be debug, info, warn or error")
+	}
 	var err error
-	if lq.List, err = logListSpec.parse(q); err != nil {
-		return lq, err
-	}
-	for _, k := range q["kind"] {
-		for _, v := range strings.Split(k, ",") {
-			if v = strings.TrimSpace(v); v != "" {
-				lq.Kinds = append(lq.Kinds, v)
-			}
-		}
-	}
-	if lq.Since, err = parseTimeArg(q.Get("since")); err != nil {
-		return lq, err
-	}
-	if u := q.Get("until"); u != "" {
-		if lq.Until, err = time.Parse(time.RFC3339, u); err != nil {
-			return lq, fmt.Errorf("until must be RFC3339")
-		}
-	}
-	return lq, nil
+	lq.List, err = logListSpec.parse(q)
+	return lq, err
 }
 
 func (a *Admin) listLogs(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +148,7 @@ func (a *Admin) listLogs(w http.ResponseWriter, r *http.Request) {
 		a.exportLogs(w, r, lq)
 		return
 	}
-	rows, next, err := QueryLogs(r.Context(), a.app.db, lq)
+	rows, _, err := QueryLogs(r.Context(), a.app.db, lq)
 	if err != nil {
 		errJSON(w, 400, err.Error())
 		return
@@ -172,23 +158,34 @@ func (a *Admin) listLogs(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 400, err.Error())
 		return
 	}
-	writeJSON(w, 200, pageJSON(rows, next, total, lp(lq), lq.Limit))
+	writeJSON(w, 200, listPage(rows, total, lq.List.Offset, lq.Limit, lq.List.Sorts))
 }
 
-func lp(q LogQuery) ListParams { return q.List }
-
-// pageJSON is the list response: items plus what the UI needs to page.
-func pageJSON[T any, C comparable](items []T, next C, total int64, p ListParams, limit int) map[string]any {
-	sorts := p.Sorts
-	if sorts == nil {
-		sorts = []string{}
-	}
-	return map[string]any{"items": items, "next_before_id": next, "total": total,
-		"offset": p.Offset, "limit": limit, "sort": sorts}
-}
+// summaryList: the summary's own rows. f.<column> filters the log rows that
+// are grouped (as in the logs list); h.<column> filters the groups.
+var summaryList = memList[SummaryRow]{name: "logs-summary", id: func(s *SummaryRow) string { return s.Key }, defaultSort: "count:desc", cols: []memCol[SummaryRow]{
+	textCol("key", func(s *SummaryRow) string { return s.Key }),
+	numCol("count", func(s *SummaryRow) int64 { return s.Count }),
+	numCol("errors", func(s *SummaryRow) int64 { return s.Errors }),
+	numCol("avg_ms", func(s *SummaryRow) int64 { return int64(math.Round(s.AvgMs)) }),
+	numCol("bytes_out", func(s *SummaryRow) int64 { return s.BytesOut }),
+	timeCol("last_seen", func(s *SummaryRow) time.Time { return s.LastSeen }),
+}}
 
 func (a *Admin) summaryLogs(w http.ResponseWriter, r *http.Request) {
-	lq, err := logQueryFrom(r)
+	// q, level and f. pick the log rows; sort, offset, limit and h. the groups
+	rowsQ := url.Values{}
+	for k, v := range r.URL.Query() {
+		if k == "q" || k == "level" || strings.HasPrefix(k, "f.") {
+			rowsQ[k] = v
+		}
+	}
+	lq, err := logQueryOf(rowsQ, 0)
+	if err != nil {
+		errJSON(w, 400, err.Error())
+		return
+	}
+	m, err := summaryList.parse(r.URL.Query(), "h.")
 	if err != nil {
 		errJSON(w, 400, err.Error())
 		return
@@ -202,7 +199,11 @@ func (a *Admin) summaryLogs(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, 400, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"by": by, "items": rows})
+	ptrs := make([]*SummaryRow, len(rows))
+	for i := range rows {
+		ptrs[i] = &rows[i]
+	}
+	summaryList.write(w, r, summaryList.apply(ptrs, m), m)
 }
 
 // ---------- live stream (Server-Sent Events) ----------

@@ -233,14 +233,28 @@ func TestAccessAPI(t *testing.T) {
 	code, body := ta.api("GET", "/api/access", viewerToken, nil)
 	var v accessView
 	mustJSON(t, body, &v)
-	if code != 200 || v.ClientIP != "127.0.0.1" || !v.AdminLocked || len(v.Routes) != 2 {
+	if code != 200 || v.ClientIP != "127.0.0.1" || !v.AdminLocked {
 		t.Fatalf("%d %s", code, body)
 	}
-	if r := v.Routes[0]; r.ID != "rz" || r.Default || r.AllowedIPs[0] != "52.66.*.*" {
+	code, body = ta.api("GET", "/api/access/routes", viewerToken, nil)
+	var routes struct {
+		Items []routeAccess `json:"items"`
+		Total int64         `json:"total"`
+	}
+	mustJSON(t, body, &routes)
+	if code != 200 || routes.Total != 2 || len(routes.Items) != 2 {
+		t.Fatalf("routes: %d %s", code, body)
+	}
+	if r := routes.Items[0]; r.ID != "rz" || r.Default || r.AllowedIPs[0] != "52.66.*.*" {
 		t.Errorf("route rz: %+v", r)
 	}
-	if r := v.Routes[1]; r.ID != "w" || !r.Default || len(r.AllowedIPs) != len(defaultAllow) {
+	if r := routes.Items[1]; r.ID != "w" || !r.Default || len(r.AllowedIPs) != len(defaultAllow) {
 		t.Errorf("route w: %+v", r)
+	}
+	code, body = ta.api("GET", "/api/access/routes?f.allowed_ips=private&f.auth==none", viewerToken, nil)
+	mustJSON(t, body, &routes)
+	if code != 200 || routes.Total != 1 || routes.Items[0].ID != "w" {
+		t.Errorf("filtered routes: %d %s", code, body)
 	}
 	if code, _ := ta.api("PUT", "/api/access", viewerToken, map[string]any{"proxy": []string{"*"}}); code != 403 {
 		t.Fatalf("viewer PUT: %d", code)

@@ -5,7 +5,7 @@
 A desktop and mobile app for running many fluid-agents from one place. Add each agent with its console URL and an admin token. The app then shows:
 
 - a fleet view: which agents are up, which are unreachable, dead deliveries, and config errors
-- for each agent, the same sections as its built-in console: Overview, Events, Deliveries, Logs (with live tail and captured requests/responses), Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access, and Status
+- for each agent, the same sections as its built-in console: Overview, Events, Deliveries (list and board), Logs (list and summary, with captured requests/responses), Webhooks, Ingest rules, Forward profiles (each with a Form and a JSON editor), Proxy & clients, Access, and Status, live while **Live** is on
 
 It is built with [NSH](https://nsh.dev/). The UI is TSX running on a native shell (GTK 4 on Linux, AppKit on macOS, WinUI on Windows, and the native views of Android and iOS), with no browser or webview. On a phone it is laid out as a mobile app: a bottom bar with **Agents**, **Activity** (what needs attention and the last day's warnings and errors across every agent) and **Settings** (appearance, your agents, about), each tab a page stack with the system header and back gesture, plus bottom sheets and pull to refresh. It talks to each agent through the same console API the built-in UI uses, so it needs nothing new on the agents.
 
@@ -56,6 +56,15 @@ Android, iOS and macOS builds link [nsh-extra](https://crates.io/crates/nsh-extr
 For release builds use `packaging/package.sh OUT_DIR linux android`: it adds the full launcher entry, AppStream data, icons in every size and an installer to the Linux packages (see [packaging/README.md](packaging/README.md)).
 
 On its own, `nsh package` writes `.nsh/out/Fluid Agent/`, a runnable folder with a `.desktop` file and AppStream metadata, plus `.nsh/out/Fluid Agent.tar.gz`. Add `--format deb` for a Debian package, `--format appimage` for an AppImage, or use `--target android` for an APK.
+
+## Lists: filters, sort, pages, CSV
+
+Every list uses the agent's list API (see [Tables](../README.md#tables-column-filters-multi-column-sort-paging-csv)), the same one the built-in console uses, so the two show the same rows:
+
+- **Filter & sort** sets a filter for any column (text, numbers like `5xx` or `>=400`, a time range, or one of the column's values) and a sort by one or more columns. Active filters show as chips; tap a chip's ✕ to drop it.
+- **Pages** of 10 to 200 rows, with first, previous, next, last and go-to-page.
+- **Export CSV** saves every matching row, in this device's time zone: on desktops to `~/Downloads/fluid-<list>-<date>-<time>.csv`, on phones through the share sheet.
+- The overview's numbers and a resource's **View activity** open the list they count, already filtered. In the Logs summary, tap a group to list its entries.
 
 ## Copy, share, open
 

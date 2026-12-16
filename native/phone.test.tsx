@@ -1,5 +1,6 @@
 // Every screen at phone widths: nothing runs off the right edge or is
-// squeezed to nothing (status filters scroll sideways).
+// squeezed to nothing, nor the list's filter sheet, the board, a detail or
+// the resource editor.
 import { expect, open, test } from "nsh/test";
 const A = "http://agent-a.test:9000";
 const st = { version: "v0.6.2", started_at: "2026-12-14T06:00:00Z", uptime_sec: 3600, active_tunnels: 0, logs_dropped: 0, tracing: false,
@@ -20,11 +21,14 @@ const net: Record<string, unknown> = {
   [`GET ${A}/api/logs*`]: { body: { items: [{ id: 1, ts: "2026-12-14T06:00:00Z", level: "error", kind: "proxy_connect", direction: "outbound", msg: "tunnel failed", url: "https://very-long-host-name.example.com:443", status: 502, client: "billing", duration_ms: 1234 }], total: 1, limit: 100, offset: 0 } },
   [`GET ${A}/api/events*`]: { body: { items: [ev], total: 1, limit: 100, offset: 0 } },
   [`GET ${A}/api/deliveries*`]: { body: { items: [dl], total: 1, limit: 100, offset: 0 } },
-  [`GET ${A}/api/webhooks`]: { body: [{ id: "razorpay-payments-prod", target: "https://core.example.internal/api/callbacks/razorpay", async: true, allowed_ips: ["52.66.0.0/16"] }] },
-  [`GET ${A}/api/ingest`]: { body: [{ id: "nse-pay-status", match: { type: "suffix", value: "/v1/apppaystatus" }, targets: ["https://core.example.internal/api/callbacks/nse"] }] },
-  [`GET ${A}/api/profiles`]: { body: [{ name: "razorpay", base_url: "https://api.razorpay.com/v1", description: "Razorpay API with the agent holding the key" }] },
-  [`GET ${A}/api/proxy`]: { body: { clients: [{ name: "app1", token: "1cdf…bc", disabled: false }], allowed_hosts: ["*.example.com"], allowed_ports: [443], allow_private: false, private_allowlist: [] } },
-  [`GET ${A}/api/access`]: { body: { proxy: ["10.0.0.0/8"], admin: ["127.0.0.0/8"], default: ["127.0.0.0/8"], routes: [{ source: "webhook", id: "razorpay-payments-prod", allowed_ips: ["52.66.0.0/16", "13.232.0.0/16"], default: false, auth: true }], client_ip: "10.0.4.12", admin_locked: true, trusted_proxies: [], notes: [{ level: "info", message: "a note" }] } },
+  [`GET ${A}/api/webhooks*`]: { body: { items: [{ id: "razorpay-payments-prod", target: "https://core.example.internal/api/callbacks/razorpay", async: true, allowed_ips: ["52.66.0.0/16"], auth: { hmac: { header: "X-Razorpay-Signature", secret: "********" } } }], total: 1, offset: 0, limit: 25 } },
+  [`GET ${A}/api/ingest*`]: { body: { items: [{ id: "nse-pay-status", match: { type: "suffix", value: "/v1/apppaystatus" }, targets: ["https://core.example.internal/api/callbacks/nse"] }], total: 1, offset: 0, limit: 25 } },
+  [`GET ${A}/api/profiles*`]: { body: { items: [{ name: "razorpay", base_url: "https://api.razorpay.com/v1", headers: { Authorization: "********" }, description: "Razorpay API with the agent holding the key" }], total: 1, offset: 0, limit: 25 } },
+  [`GET ${A}/api/proxy/clients*`]: { body: { items: [{ name: "app1", token: "1cdf…bc", disabled: false }], total: 1, offset: 0, limit: 25 } },
+  [`GET ${A}/api/proxy`]: { body: { allowed_hosts: ["*.example.com"], allowed_ports: [443], allow_private: false, private_allowlist: [] } },
+  [`GET ${A}/api/access/routes*`]: { body: { items: [{ source: "webhook", id: "razorpay-payments-prod", allowed_ips: ["52.66.0.0/16", "13.232.0.0/16"], default: false, auth: true }], total: 1, offset: 0, limit: 25 } },
+  [`GET ${A}/api/access`]: { body: { proxy: ["10.0.0.0/8"], admin: ["127.0.0.0/8"], default: ["127.0.0.0/8"], client_ip: "10.0.4.12", admin_locked: true, trusted_proxies: [], notes: [{ level: "warn", message: "a note" }] } },
+  [`POST ${A}/api/access/test`]: { body: { ip: "10.0.4.12", proxy: { allowed: true, rule: "10.0.0.0/8" }, admin: { allowed: false }, routes: [{ source: "webhook", id: "razorpay-payments-prod", allowed: false }] } },
 };
 for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async () => {
   const app = await open("./App.tsx", { width: W, height: 800, platform: "android", storage: { agents: JSON.stringify([{ id: "a", name: "mumbai-1", url: A, token: "t" }]) }, network: net as never });
@@ -48,10 +52,22 @@ for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async 
     await app.wait(50);
     scan(s);
     if (s === "deliveries") {
-      await app.scroll("text:Delivered", 200);
-      const l = app.layout("text:Delivered")!;
-      expect(l.x + l.width).toBeLessThanOrEqual(W);
-      await app.press("text:Delivered");
+      await app.press("text:Board");
+      await app.wait(50);
+      scan("deliveries board");
+      await app.press("list-filter");
+      await app.wait(50);
+      scan("filter & sort");
+      await app.press("text:Cancel");
+    }
+    if (s === "webhooks") {
+      await app.press("res-razorpay-payments-prod");
+      await app.wait(50);
+      scan("webhook detail");
+      await app.press("resource-edit");
+      await app.waitFor("resource-save");
+      scan("webhook editor");
+      await app.press("text:Cancel");
     }
     await app.back();
   }
@@ -61,8 +77,5 @@ for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async 
   await app.press("tab-settings");
   await app.waitFor("Tokens stay on this device");
   scan("settings");
-  // Before scrolling, the filter's last option may sit past the edge.
-  // Status filters scroll sideways, so their last options may start past the edge.
-  const filterOption = /^(events|deliveries): "(Pending|In flight|Delivered|Failed|Retrying|Dead)"/;
-  expect(report.filter((r) => !filterOption.test(r))).toEqual([]);
+  expect(report).toEqual([]);
 });

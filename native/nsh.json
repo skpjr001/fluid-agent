@@ -2,7 +2,7 @@
   "name": "Fluid Agent",
   "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 10,
+  "build": 13,
   "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
@@ -27,7 +27,17 @@
         "https"
       ]
     },
-    "share": true
+    "share": true,
+    "homeDir": true,
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${homeDir}/Downloads",
+        "${dataDir}"
+      ]
+    }
   },
   "theme": {
     "cssVars": {

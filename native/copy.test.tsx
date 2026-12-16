@@ -32,7 +32,8 @@ const network = {
       },
     },
   },
-  [`GET ${A}/api/proxy`]: { body: { clients: [], allowed_hosts: [], allowed_ports: [443], allow_private: false, private_allowlist: [] } },
+  [`GET ${A}/api/proxy`]: { body: { allowed_hosts: [], allowed_ports: [443], allow_private: false, private_allowlist: [] } },
+  [`GET ${A}/api/proxy/clients*`]: { body: { items: [], total: 0, offset: 0, limit: 25 } },
   [`POST ${A}/api/proxy/clients`]: { status: 201, body: { name: "billing", token: "f".repeat(64), disabled: false } },
 };
 
@@ -70,6 +71,7 @@ test("a new client's token copies as a proxy URL", async () => {
   const app = await open("./App.tsx", { width: 1280, height: 820, platform: "linux", storage, network });
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-proxy");
+  await app.press("client-create");
   await app.type("client-name", "billing");
   await app.press("client-add");
   await app.waitFor("secret-proxy-url-copy");

@@ -76,7 +76,7 @@ func cmdLogs(args []string, out io.Writer) error {
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 		fmt.Fprintf(tw, "%s\tCOUNT\tERRORS\tAVG_MS\tBYTES_OUT\tLAST_SEEN\n", strings.ToUpper(*by))
 		for _, r := range rows {
-			fmt.Fprintf(tw, "%s\t%d\t%d\t%.0f\t%d\t%s\n", orDash(r.Key), r.Count, r.Errors, r.AvgMs, r.BytesOut, r.LastSeenISO)
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%.0f\t%d\t%s\n", orDash(r.Key), r.Count, r.Errors, r.AvgMs, r.BytesOut, r.LastSeen.Format(time.RFC3339))
 		}
 		return tw.Flush()
 	}

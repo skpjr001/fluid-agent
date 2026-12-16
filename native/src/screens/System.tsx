@@ -74,11 +74,36 @@ export function System(props: { agent: Agent }) {
             ]}
           />
         </Card>
+        <View class="flex-row flex-wrap items-start gap-3">
+          <Card title={T.status.configuration} class="min-w-[320px] flex-1">
+            <KV
+              rows={[
+                [T.status.cWebhooks, s()?.config.webhooks],
+                [T.status.cIngest, s()?.config.ingest_rules],
+                [T.status.cProfiles, s()?.config.profiles],
+                [T.status.cClients, s()?.config.clients],
+                [T.status.cHosts, s()?.config.allowed_hosts],
+                [T.status.cAdmin, T.status.cAdminValue],
+              ]}
+            />
+          </Card>
+          <Card title={T.status.runtime} class="min-w-[320px] flex-1">
+            <KV
+              rows={[
+                [T.status.tunnels, s()?.active_tunnels],
+                [T.status.deliveries, Object.entries(s()?.deliveries ?? {}).map(([k, v]) => `${k} ${v}`).join(" · ")],
+                [T.status.signedInAs, `${healthOf(a.id).principal ?? ""} (${healthOf(a.id).role ?? ""})`],
+                [T.status.runsIn, s()?.environment.container ? T.status.inContainer(s()!.environment.container) : s()?.environment.systemd ? T.status.hostSystemd : T.status.host],
+              ]}
+            />
+          </Card>
+        </View>
         <Card title={T.status.notes}>
-          {(s()?.deployment ?? []).map((n) => (
+          {["error", "warn", "info"].flatMap((lv) => (s()?.deployment ?? []).filter((n) => n.level === lv)).map((n) => (
             <NoteRow level={n.level} text={`[${n.topic}] ${n.message}`} />
           ))}
         </Card>
+        <Text class="text-xs text-muted-foreground">{T.status.metricsNote}</Text>
       </If>
     </View>
   );

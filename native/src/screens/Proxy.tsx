@@ -1,13 +1,14 @@
-// Proxy clients (tokens for the proxy, /relay and /forward) and the
-// destinations they may reach.
-import { effect, signal, Text, View } from "nsh";
+// The console's Proxy & clients page: the destinations outbound traffic may
+// reach (shown, and edited in a dialog), how to connect, and the clients
+// (tokens for the proxy, /relay and /forward) as a list on the list API.
+import { signal, Text, View } from "nsh";
 import { Switch } from "nsh/base";
-import { type Agent, api, type ProxyClient } from "../api";
+import { type Agent, api, type ProxyClient, type ProxyRules } from "../api";
 import { attempt, loader } from "../load";
 import { DEFAULT_PROXY_PORT, T } from "../constants";
-import { canEdit } from "../store";
-import { Actions, Badge, Btn, Card, Code, compact, confirm, copy, copyAction, CopyButton, Empty, ErrorBox, Field, flash, fmtTime, Modal, PageHeader } from "../ui";
-import { healthOf } from "../store";
+import { type Col, ListBar, listState, Pager } from "../list";
+import { canEdit, healthOf } from "../store";
+import { Actions, Badge, Btn, Card, Code, compact, confirm, copyAction, Empty, ErrorBox, Field, flash, fmtTime, KV, Modal, PageHeader } from "../ui";
 
 const lines = (s: string) =>
   s
@@ -15,13 +16,29 @@ const lines = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
+export const clientCols: Col[] = [
+  { key: "name", label: T.proxy.nameLabel, sort: true, filter: "text" },
+  { key: "status", label: T.proxy.status, sort: true, filter: [["active", T.proxy.active], ["disabled", T.proxy.disabled]] },
+  { key: "created_at", label: T.proxy.created_, time: true, sort: true, filter: "time" },
+  { key: "updated_at", label: T.proxy.updated_, time: true, sort: true, filter: "time" },
+];
+
 export function Proxy(props: { agent: Agent }) {
   const a = props.agent;
   const editor = () => canEdit(a.id);
   const rules = loader(() => api.proxy(a));
+  const st = listState({ cols: clientCols, defaultSort: "name:asc", pageSize: 25 });
+  const clients = loader(() => api.clients(a, st.query()));
+  st.onChange(() => void clients.reload());
   const newName = signal("");
+  const creating = signal(false);
+  const editingRules = signal(false);
   const secret = signal<{ title: string; client: ProxyClient } | null>(null);
   const error = signal("");
+  const reload = () => {
+    void rules.reload();
+    void clients.reload();
+  };
 
   const add = async () => {
     const name = newName().trim();
@@ -30,8 +47,9 @@ export function Proxy(props: { agent: Agent }) {
     if (await attempt(async () => (c = await api.addClient(a, name)), (m) => error.set(m))) {
       newName.set("");
       error.set("");
+      creating.set(false);
       secret.set({ title: T.proxy.created(name), client: c! });
-      void rules.reload();
+      void clients.reload();
     }
   };
   const rotate = async (c: ProxyClient) => {
@@ -39,50 +57,105 @@ export function Proxy(props: { agent: Agent }) {
     let n: ProxyClient | undefined;
     if (await attempt(async () => (n = await api.rotateClient(a, c.name)), (m) => flash(m, "bad"))) {
       secret.set({ title: T.proxy.newToken(c.name), client: n! });
-      void rules.reload();
+      void clients.reload();
     }
   };
   const toggle = async (c: ProxyClient) => {
     if (await attempt(() => api.setClientDisabled(a, c.name, !c.disabled), (m) => flash(m, "bad"))) {
       flash(c.disabled ? T.proxy.enabled(c.name) : T.proxy.disabledNow(c.name));
-      void rules.reload();
+      void clients.reload();
     }
   };
   const remove = async (c: ProxyClient) => {
     if (!(await confirm(T.proxy.confirmDelete(c.name), T.proxy.confirmDeleteText))) return;
     if (await attempt(() => api.deleteClient(a, c.name), (m) => flash(m, "bad"))) {
       flash(T.proxy.deleted(c.name));
-      void rules.reload();
+      void clients.reload();
     }
   };
+  const r = () => rules.data();
 
   return (
     <View class="gap-4">
-      <PageHeader title={T.proxy.title} subtitle={T.proxy.subtitle} right={<Btn label={T.common.refresh} onPress={() => void rules.reload()} />} />
+      <PageHeader
+        title={T.proxy.title}
+        subtitle={T.proxy.subtitle}
+        right={
+          <>
+            <If when={editor() && r()}>
+              <Btn label={T.proxy.editRules} onPress={() => editingRules.set(true)} testID="rules-edit" />
+              <Btn label={T.proxy.createClient} variant="primary" onPress={() => creating.set(true)} testID="client-create" />
+            </If>
+            <Btn label={T.common.refresh} onPress={reload} />
+          </>
+        }
+      />
       <If when={rules.error()}>
         <ErrorBox text={rules.error()} />
       </If>
-      <Card title={T.proxy.clients}>
-        <If when={rules.data() && rules.data()!.clients.length === 0}>
-          <Empty text={T.proxy.noClients} />
-        </If>
-        {(rules.data()?.clients ?? []).map((c) => (
+      <If when={r()}>
+        <View class="flex-row flex-wrap items-start gap-3">
+          <Card title={T.proxy.destinations} class="min-w-[320px] flex-1">
+            <KV
+              rows={[
+                [T.proxy.hostsLabel, r()!.allowed_hosts.join("\n") || T.proxy.noneDenied],
+                [T.proxy.portsLabel, r()!.allowed_ports.join(", ")],
+                [T.proxy.privateAddresses, r()!.allow_private ? T.proxy.allowedLabel : T.proxy.blockedLabel],
+                [T.proxy.privateAllowlist, r()!.private_allowlist.join(", ") || undefined],
+              ]}
+            />
+          </Card>
+          <Card title={T.proxy.howTo} class="min-w-[320px] flex-1">
+            <Code text={T.proxy.howToText} what={T.proxy.what.howTo} testID="proxy-howto" />
+          </Card>
+        </View>
+      </If>
+      <Text class="pt-1 text-base font-semibold text-foreground">{T.proxy.clients}</Text>
+      <ListBar agent={a} list="clients" state={st} name="proxy-clients" total={clients.data()?.total} />
+      <If when={clients.error()}>
+        <ErrorBox text={clients.error()} />
+      </If>
+      <If when={clients.data() && clients.data()!.items.length === 0}>
+        <Empty text={st.changed() ? T.list.noMatch : T.proxy.noClients} />
+      </If>
+      <Card>
+        {(clients.data()?.items ?? []).map((c) => (
           <ClientRow c={c} editor={editor()} onToggle={() => void toggle(c)} onRotate={() => void rotate(c)} onDelete={() => void remove(c)} />
         ))}
-        <If when={editor()}>
-          <View class="flex-row items-end gap-2 pt-1">
-            <View class="max-w-[320px] flex-1">
-              <Field label={T.proxy.newClient} value={newName()} onChange={newName.set} placeholder={T.proxy.newClientPlaceholder} onSubmit={add} testID="client-name" />
-            </View>
-            <Btn label={T.proxy.addClient} variant="primary" onPress={add} disabled={!newName().trim()} testID="client-add" />
-          </View>
-        </If>
-        <If when={error()}>
-          <ErrorBox text={error()} />
-        </If>
       </Card>
-      <If when={rules.data()}>
-        <RulesCard agent={a} editor={editor()} onSaved={() => void rules.reload()} />
+      <If when={clients.data()}>
+        <Pager state={st} total={clients.data()!.total} />
+      </If>
+      <If when={creating()}>
+        <Modal
+          open
+          title={T.proxy.createClient}
+          onClose={() => creating.set(false)}
+          width={480}
+          footer={
+            <>
+              <View class="flex-1" />
+              <Btn label={T.common.cancel} onPress={() => creating.set(false)} />
+              <Btn label={T.resources.create} variant="primary" onPress={add} disabled={!newName().trim()} testID="client-add" />
+            </>
+          }
+        >
+          <Field label={T.proxy.nameLabel} value={newName()} onChange={newName.set} placeholder={T.proxy.newClientPlaceholder} onSubmit={add} help={T.proxy.nameHelp} testID="client-name" />
+          <If when={error()}>
+            <ErrorBox text={error()} />
+          </If>
+        </Modal>
+      </If>
+      <If when={editingRules() && r()}>
+        <RulesEditor
+          agent={a}
+          rules={r()!}
+          onClose={() => editingRules.set(false)}
+          onSaved={() => {
+            editingRules.set(false);
+            void rules.reload();
+          }}
+        />
       </If>
       <If when={secret()}>
         <Modal open title={secret()!.title} onClose={() => secret.set(null)} width={600} footer={<Btn label={T.common.done} variant="primary" onPress={() => secret.set(null)} />}>
@@ -90,9 +163,7 @@ export function Proxy(props: { agent: Agent }) {
           <Code title={T.proxy.token} text={secret()!.client.token} testID="secret-token" />
           <Code title={T.proxy.proxyUrl} text={proxyUrl(a.url, healthOf(a.id).status?.listeners.proxy, secret()!.client)} testID="secret-proxy-url" />
           <Code title={T.proxy.header} what={T.proxy.headerWhat} text={`X-Agent-Key: ${secret()!.client.token}`} testID="secret-header" />
-          <Text class="text-xs text-muted-foreground">
-            {T.proxy.secretHelp}
-          </Text>
+          <Text class="text-xs text-muted-foreground">{T.proxy.secretHelp}</Text>
         </Modal>
       </If>
     </View>
@@ -162,26 +233,14 @@ function ClientRow(props: { c: ProxyClient; editor: boolean; onToggle: () => voi
   );
 }
 
-function RulesCard(props: { agent: Agent; editor: boolean; onSaved: () => void }) {
-  const a = props.agent;
-  const current = loader(() => api.proxy(a));
-  const hosts = signal("");
-  const ports = signal("");
-  const allowPrivate = signal(false);
-  const privateList = signal("");
+function RulesEditor(props: { agent: Agent; rules: ProxyRules; onClose: () => void; onSaved: () => void }) {
+  const r = props.rules;
+  const hosts = signal(r.allowed_hosts.join("\n"));
+  const ports = signal(r.allowed_ports.join("\n"));
+  const allowPrivate = signal(r.allow_private);
+  const privateList = signal(r.private_allowlist.join("\n"));
   const error = signal("");
   const busy = signal(false);
-  const filled = signal(false);
-  const fill = () => {
-    const r = current.data();
-    if (!r || filled()) return;
-    hosts.set(r.allowed_hosts.join("\n"));
-    ports.set(r.allowed_ports.join(", "));
-    allowPrivate.set(r.allow_private);
-    privateList.set(r.private_allowlist.join("\n"));
-    filled.set(true);
-  };
-  effect(fill);
 
   const save = async () => {
     const p = lines(ports()).map((x) => Number(x));
@@ -191,37 +250,46 @@ function RulesCard(props: { agent: Agent; editor: boolean; onSaved: () => void }
     }
     busy.set(true);
     const ok = await attempt(
-      () => api.putProxy(a, { allowed_hosts: lines(hosts()), allowed_ports: p, allow_private: allowPrivate(), private_allowlist: lines(privateList()) }),
+      () => api.putProxy(props.agent, { allowed_hosts: lines(hosts()), allowed_ports: p, allow_private: allowPrivate(), private_allowlist: lines(privateList()) }),
       (m) => error.set(m),
     );
     busy.set(false);
     if (ok) {
-      error.set("");
       flash(T.proxy.saved);
       props.onSaved();
     }
   };
 
   return (
-    <Card title={T.proxy.destinations} right={props.editor ? <Btn label={T.common.save} variant="primary" small onPress={save} busy={busy()} testID="rules-save" /> : undefined}>
-      <If when={current.error()}>
-        <ErrorBox text={current.error()} />
-      </If>
-      <View class="flex-row flex-wrap gap-4">
-        <View class="min-w-[260px] flex-1">
-          <Field label={T.proxy.hosts} value={hosts()} onChange={hosts.set} multiline rows={6} mono testID="rules-hosts" />
-        </View>
-        <View class="min-w-[260px] flex-1 gap-3">
-          <Field label={T.proxy.ports} value={ports()} onChange={ports.set} testID="rules-ports" />
-          <Switch testID="rules-private" checked={allowPrivate()} disabled={!props.editor} onChange={({ checked }) => allowPrivate.set(checked)} class="flex-row items-center gap-2" trackClass="h-5 w-9 rounded-full bg-muted checked:bg-primary" thumbClass="m-0.5 h-4 w-4 rounded-full bg-background checked:translate-x-4">
-            <Text class="text-sm text-foreground">{T.proxy.allowPrivate}</Text>
-          </Switch>
-          <Field label={T.proxy.privateList} value={privateList()} onChange={privateList.set} multiline rows={3} mono />
-        </View>
-      </View>
+    <Modal
+      open
+      title={T.proxy.editRulesTitle}
+      onClose={props.onClose}
+      width={600}
+      footer={
+        <>
+          <View class="flex-1" />
+          <Btn label={T.common.cancel} onPress={props.onClose} />
+          <Btn label={T.common.save} variant="primary" onPress={save} busy={busy()} testID="rules-save" />
+        </>
+      }
+    >
       <If when={error()}>
         <ErrorBox text={error()} />
       </If>
-    </Card>
+      <Field label={T.proxy.hosts} value={hosts()} onChange={hosts.set} multiline rows={6} mono testID="rules-hosts" />
+      <Field label={T.proxy.ports} value={ports()} onChange={ports.set} multiline rows={3} mono testID="rules-ports" />
+      <Switch
+        testID="rules-private"
+        checked={allowPrivate()}
+        onChange={({ checked }) => allowPrivate.set(checked)}
+        class="w-full flex-row items-center gap-2"
+        trackClass="h-5 w-9 rounded-full bg-muted checked:bg-primary"
+        thumbClass="m-0.5 h-4 w-4 rounded-full bg-background checked:translate-x-4"
+      >
+        <Text class="flex-1 text-sm text-foreground">{T.proxy.allowPrivate}</Text>
+      </Switch>
+      <Field label={T.proxy.privateList} value={privateList()} onChange={privateList.set} multiline rows={3} mono testID="rules-private-list" />
+    </Modal>
   );
 }

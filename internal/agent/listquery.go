@@ -124,35 +124,74 @@ func filterCond(c colSpec, v string) (string, []any, error) {
 	}
 }
 
-func numCond(col, v string) (string, []any, error) {
+// numFilter is a parsed number filter: 500 | 5xx | >=400 | <100 | 200-299.
+// Every bound is inclusive except the comparison operators' own.
+type numFilter struct {
+	op   string // = >= <= > < between
+	a, b int64
+}
+
+func parseNumFilter(v string) (numFilter, error) {
 	v = strings.ReplaceAll(v, " ", "")
 	bad := fmt.Errorf("%q: use a number, 5xx, >=400, <100 or 200-299", v)
 	if len(v) == 3 && strings.HasSuffix(strings.ToLower(v), "xx") && v[0] >= '1' && v[0] <= '9' {
 		lo := int64(v[0]-'0') * 100
-		return col + " >= ? AND " + col + " < ?", []any{lo, lo + 100}, nil
+		return numFilter{"between", lo, lo + 99}, nil
 	}
 	for _, op := range []string{">=", "<=", ">", "<", "="} {
 		if rest, ok := strings.CutPrefix(v, op); ok {
 			n, err := strconv.ParseInt(rest, 10, 64)
 			if err != nil {
-				return "", nil, bad
+				return numFilter{}, bad
 			}
-			return col + " " + op + " ?", []any{n}, nil
+			return numFilter{op, n, 0}, nil
 		}
 	}
 	if a, b, ok := strings.Cut(v, "-"); ok && a != "" {
 		lo, err1 := strconv.ParseInt(a, 10, 64)
 		hi, err2 := strconv.ParseInt(b, 10, 64)
 		if err1 != nil || err2 != nil {
-			return "", nil, bad
+			return numFilter{}, bad
 		}
-		return col + " BETWEEN ? AND ?", []any{lo, hi}, nil
+		return numFilter{"between", lo, hi}, nil
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil {
-		return "", nil, bad
+		return numFilter{}, bad
 	}
-	return col + " = ?", []any{n}, nil
+	return numFilter{"=", n, 0}, nil
+}
+
+func (f numFilter) sql(col string) (string, []any) {
+	if f.op == "between" {
+		return col + " BETWEEN ? AND ?", []any{f.a, f.b}
+	}
+	return col + " " + f.op + " ?", []any{f.a}
+}
+
+func (f numFilter) match(n int64) bool {
+	switch f.op {
+	case "between":
+		return n >= f.a && n <= f.b
+	case ">=":
+		return n >= f.a
+	case "<=":
+		return n <= f.a
+	case ">":
+		return n > f.a
+	case "<":
+		return n < f.a
+	}
+	return n == f.a
+}
+
+func numCond(col, v string) (string, []any, error) {
+	f, err := parseNumFilter(v)
+	if err != nil {
+		return "", nil, err
+	}
+	c, a := f.sql(col)
+	return c, a, nil
 }
 
 // parseInstant accepts RFC3339 (the UI sends local times converted to UTC)
@@ -167,43 +206,83 @@ func parseInstant(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%q: use RFC3339 (2026-11-17T10:00:00Z) or a duration like 1h", s)
 }
 
-func timeCond(col, v string) (string, []any, error) {
+// timeFilter is a parsed time filter: "a..b" (from a, before b; either may
+// be empty), ">=a", "<=a", ">a", "<a", or a bare instant meaning ">=a".
+type timeFilter []timeBound
+
+type timeBound struct {
+	op string
+	t  time.Time
+}
+
+func parseTimeFilter(v string) (timeFilter, error) {
 	if a, b, ok := strings.Cut(v, ".."); ok {
-		var conds []string
-		var args []any
+		var f timeFilter
 		if a != "" {
 			t, err := parseInstant(a)
 			if err != nil {
-				return "", nil, err
+				return nil, err
 			}
-			conds, args = append(conds, col+" >= ?"), append(args, t.UnixMilli())
+			f = append(f, timeBound{">=", t})
 		}
 		if b != "" {
 			t, err := parseInstant(b)
 			if err != nil {
-				return "", nil, err
+				return nil, err
 			}
-			conds, args = append(conds, col+" < ?"), append(args, t.UnixMilli())
+			f = append(f, timeBound{"<", t})
 		}
-		if len(conds) == 0 {
-			return "1=1", nil, nil
-		}
-		return strings.Join(conds, " AND "), args, nil
+		return f, nil
 	}
 	for _, op := range []string{">=", "<=", ">", "<"} {
 		if rest, ok := strings.CutPrefix(v, op); ok {
 			t, err := parseInstant(rest)
 			if err != nil {
-				return "", nil, err
+				return nil, err
 			}
-			return col + " " + op + " ?", []any{t.UnixMilli()}, nil
+			return timeFilter{{op, t}}, nil
 		}
 	}
 	t, err := parseInstant(v)
 	if err != nil {
+		return nil, err
+	}
+	return timeFilter{{">=", t}}, nil
+}
+
+func (f timeFilter) sql(col string) (string, []any) {
+	if len(f) == 0 {
+		return "1=1", nil
+	}
+	conds, args := make([]string, len(f)), make([]any, len(f))
+	for i, b := range f {
+		conds[i], args[i] = col+" "+b.op+" ?", b.t.UnixMilli()
+	}
+	return strings.Join(conds, " AND "), args
+}
+
+// match: a zero time (never set) matches no bound.
+func (f timeFilter) match(t time.Time) bool {
+	if len(f) > 0 && t.IsZero() {
+		return false
+	}
+	ms := t.UnixMilli()
+	for _, b := range f {
+		n := numFilter{b.op, b.t.UnixMilli(), 0}
+		if !n.match(ms) {
+			return false
+		}
+	}
+	return true
+}
+
+func timeCond(col, v string) (string, []any, error) {
+	f, err := parseTimeFilter(v)
+	if err != nil {
 		return "", nil, err
 	}
-	return col + " >= ?", []any{t.UnixMilli()}, nil
+	c, a := f.sql(col)
+	return c, a, nil
 }
 
 // ---------- the three lists ----------

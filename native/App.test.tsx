@@ -95,7 +95,7 @@ test("logs list calls and open the captured exchange", async () => {
 });
 
 test("creating a proxy client shows its token once", async () => {
-  const rules = { clients: [{ name: "app1", token: "1cdf…bc", disabled: false }], allowed_hosts: ["*.example.com"], allowed_ports: [443], allow_private: false, private_allowlist: [] };
+  const rules = { allowed_hosts: ["*.example.com"], allowed_ports: [443], allow_private: false, private_allowlist: [] };
   const app = await open("./App.tsx", {
     width: 1280,
     height: 820,
@@ -105,12 +105,14 @@ test("creating a proxy client shows its token once", async () => {
       ...agentA,
       [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } },
       [`GET ${A}/api/proxy`]: { body: rules },
+      [`GET ${A}/api/proxy/clients*`]: { body: { items: [{ name: "app1", token: "1cdf…bc", disabled: false }], total: 1, offset: 0, limit: 25 } },
       [`POST ${A}/api/proxy/clients`]: (req) => ({ status: 201, body: { name: JSON.parse(req.body!).name, token: "f".repeat(64), disabled: false } }),
     },
   });
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-proxy");
   await app.waitFor("app1");
+  await app.press("client-create");
   await app.type("client-name", "billing");
   await app.press("client-add");
   await app.waitFor("Client billing created");
@@ -129,7 +131,7 @@ test("a webhook is saved with PUT and the agent's validation error is shown", as
     network: {
       ...agentA,
       [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } },
-      [`GET ${A}/api/webhooks`]: { body: [{ id: "demo", target: "http://app/in", async: true }] },
+      [`GET ${A}/api/webhooks*`]: { body: { items: [{ id: "demo", target: "http://app/in", async: true }], total: 1, offset: 0, limit: 25 } },
       [`PUT ${A}/api/webhooks/demo`]: () => (++puts === 1 ? { status: 400, body: { error: "target: must be an absolute http(s) URL" } } : { body: { id: "demo" } }),
     },
   });
@@ -137,6 +139,7 @@ test("a webhook is saved with PUT and the agent's validation error is shown", as
   await app.press("nav-webhooks");
   await app.waitFor("demo");
   await app.press("demo");
+  await app.press("resource-edit");
   await app.press("resource-save");
   await app.waitFor("text:target: must be an absolute http(s) URL");
   await app.press("resource-save");
@@ -155,7 +158,7 @@ test("a viewer token gets a read-only console", async () => {
       [`GET ${A}/api/whoami`]: { body: { name: "ops", role: "viewer" } },
       [`GET ${A}/api/status`]: { body: status("v0.6.2") },
       [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } },
-      [`GET ${A}/api/webhooks`]: { body: [{ id: "demo", target: "http://app/in" }] },
+      [`GET ${A}/api/webhooks*`]: { body: { items: [{ id: "demo", target: "http://app/in" }], total: 1, offset: 0, limit: 25 } },
     },
   });
   await app.waitFor("VIEWER");
@@ -164,8 +167,9 @@ test("a viewer token gets a read-only console", async () => {
   await app.waitFor("demo");
   expect(app.shows("new-webhooks")).toBe(false);
   await app.press("demo");
-  await app.waitFor("Read only: this agent's token is a viewer token.");
-  expect(app.shows("resource-save")).toBe(false);
+  await app.waitFor("resource-copy");
+  expect(app.shows("resource-edit")).toBe(false);
+  expect(app.shows("resource-delete")).toBe(false);
 });
 
 test("on a phone agents and their sections open as pages", async () => {
@@ -182,7 +186,7 @@ test("on a phone agents and their sections open as pages", async () => {
   await app.waitFor("Connected"); // the agent's page: its status and its sections
   await app.waitFor("2 DEAD"); // the Deliveries row's badge
   await app.press("nav-logs");
-  await app.waitFor("No log entries match.");
+  await app.waitFor("No log entries: try a wider time range or fewer filters.");
   await app.back();
   await app.waitFor("Connected");
   await app.back();
@@ -219,11 +223,11 @@ test("on a phone a long log entry scrolls", async () => {
 });
 
 test("on a phone the proxy screen fits the width", async () => {
+  const clients = [
+    { name: "billing-service-prod", token: "1cdf…a9bc", disabled: false, updated_at: "2026-12-14T06:00:00Z" },
+    { name: "app1", token: "77aa…01ff", disabled: true },
+  ];
   const rules = {
-    clients: [
-      { name: "billing-service-prod", token: "1cdf…a9bc", disabled: false, updated_at: "2026-12-14T06:00:00Z" },
-      { name: "app1", token: "77aa…01ff", disabled: true },
-    ],
     allowed_hosts: ["*.example.com"],
     allowed_ports: [443],
     allow_private: false,
@@ -235,7 +239,12 @@ test("on a phone the proxy screen fits the width", async () => {
     height: 915,
     platform: "android",
     storage: saved([{ id: "a", name: "mumbai-1", url: A, token: "ta" }]),
-    network: { ...agentA, [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } }, [`GET ${A}/api/proxy`]: { body: rules } },
+    network: {
+      ...agentA,
+      [`GET ${A}/api/logs*`]: { body: { items: [], total: 0, limit: 100, offset: 0 } },
+      [`GET ${A}/api/proxy`]: { body: rules },
+      [`GET ${A}/api/proxy/clients*`]: { body: { items: clients, total: clients.length, offset: 0, limit: 25 } },
+    },
   });
   await app.press("nav-agent-mumbai-1");
   await app.press("nav-proxy");
@@ -247,7 +256,12 @@ test("on a phone the proxy screen fits the width", async () => {
     // Horizontal fit only: what is below the fold scrolls into view.
     if (l.width < 8 || l.x < 0 || l.x + l.width > W + 0.5) bad.push(`${sel}: x=${l.x} w=${l.width}`);
   };
-  for (const s of ["text:billing-service-prod", "text:1cdf…a9bc", "text:77aa…01ff", "client-rotate-billing-service-prod", "client-delete-app1", "client-name", "client-add", "rules-save", "rules-hosts", "rules-ports", "rules-private", "text:Allow private and loopback addresses"]) fits(s);
+  for (const s of ["text:billing-service-prod", "text:1cdf…a9bc", "text:77aa…01ff", "client-rotate-billing-service-prod", "client-delete-app1", "proxy-howto"]) fits(s);
+  await app.press("client-create");
+  for (const s of ["client-name", "client-add"]) fits(s);
+  await app.press("text:Cancel");
+  await app.press("rules-edit");
+  for (const s of ["rules-save", "rules-hosts", "rules-ports", "rules-private", "text:Allow private / loopback / metadata destinations"]) fits(s);
   expect(bad).toEqual([]);
 });
 

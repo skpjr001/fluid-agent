@@ -1,7 +1,7 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
 import { cleanup, Clipboard, Image, openUrl, platform, safeArea, Scroll, signal, Text, token, type JSX, View, windowSize } from "nsh";
-import { AlertDialog, ContextMenu, Dialog, Input, MenuItem, MenuSeparator, Sheet } from "nsh/base";
+import { AlertDialog, ContextMenu, Dialog, Input, MenuItem, MenuSeparator, Select, Sheet } from "nsh/base";
 import copyIcon from "../assets/copy.svg";
 import { Haptics } from "nsh/mobile";
 import { compact } from "./store";
@@ -39,11 +39,8 @@ function SheetModal(props: ModalProps) {
 
 /** Where sheets are drawn: once, at the top of the phone layout. */
 export function SheetHost() {
-  return (
-    <If when={sheetSlot()}>
-      <SheetView p={sheetSlot()!} />
-    </If>
-  );
+  // drawn anew when one sheet replaces another (a detail opening its editor)
+  return <>{sheetSlot() ? <SheetView p={sheetSlot()!} /> : null}</>;
 }
 
 function SheetView(props: { p: ModalProps }) {
@@ -238,14 +235,14 @@ export function Btn(props: {
   const box = () =>
     ({
       primary: "bg-primary active:bg-primary/85 hover:bg-primary/90",
-      secondary: "bg-secondary border border-border hover:bg-accent active:bg-accent/80",
+      secondary: compact() ? "bg-secondary active:bg-accent" : "bg-secondary border border-border hover:bg-accent active:bg-accent/80",
       ghost: "hover:bg-accent active:bg-accent/80",
       danger: "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
     })[v()];
   const txt = () => ({ primary: "text-primary-foreground", secondary: "text-secondary-foreground", ghost: "text-foreground", danger: "text-primary-foreground" })[v()];
   const off = () => !!(props.disabled || props.busy);
   const size = () =>
-    compact() ? (props.small ? "h-9 rounded-lg px-3.5" : "h-11 rounded-xl px-5") : props.small ? "h-7 rounded px-2.5" : "h-8 rounded px-3";
+    compact() ? (props.small ? "h-8 rounded-full px-3" : "h-9 rounded-full px-4") : props.small ? "h-7 rounded px-2.5" : "h-8 rounded px-3";
   return (
     <View
       role="button"
@@ -254,9 +251,10 @@ export function Btn(props: {
         if (!off()) props.onPress();
       }}
       accessibilityState={{ disabled: off(), busy: !!props.busy }}
+      hitSlop={compact() ? 6 : undefined}
       class={`flex-row items-center justify-center ${size()} ${box()} ${off() ? "opacity-50" : ""}`}
     >
-      <Text class={`${compact() ? (props.small ? "text-sm" : "text-[15px]") : props.small ? "text-xs" : "text-sm"} font-medium ${txt()}`}>{props.busy ? "…" : props.label}</Text>
+      <Text class={`${compact() ? "text-[13px]" : props.small ? "text-xs" : "text-sm"} font-medium ${txt()}`} style={{ numberOfLines: 1 }}>{props.busy ? "…" : props.label}</Text>
     </View>
   );
 }
@@ -288,12 +286,41 @@ export function Field(props: {
         autoCapitalize="none"
         autoCorrect={false}
         class={`border border-input bg-background text-foreground focus:border-ring ${props.mono ? "font-mono" : ""} ${
-          compact() ? `rounded-xl px-3.5 ${props.mono ? "text-sm" : "text-base"} ${props.multiline ? "py-3" : "h-12"}` : `rounded px-2.5 text-sm ${props.multiline ? "py-2" : "h-8"}`
+          compact() ? `rounded-xl px-3.5 ${props.mono ? "text-sm" : "text-base"} ${props.multiline ? "py-2.5" : "h-11"}` : `rounded px-2.5 text-sm ${props.multiline ? "py-2" : "h-8"}`
         }`}
         style={props.multiline ? { height: (props.rows ?? 12) * 18 + 16 } : undefined}
       />
       {props.help ? <Text class="text-xs text-muted-foreground">{props.help}</Text> : null}
     </View>
+  );
+}
+
+/** One value of a few (a filter, a group-by, rows per page): the chosen
+ * title and a chevron, opening the platform's list (a popup on desktops, a
+ * sheet on phones). `testID` names the trigger. */
+export function Choice(props: { items: { value: string; title: string }[]; value: string; onChange: (v: string) => void; testID?: string; accessibilityLabel?: string }) {
+  const title = () => props.items.find((i) => i.value === props.value)?.title ?? props.items[0]?.title ?? "";
+  return (
+    <Select
+      items={props.items}
+      value={props.value}
+      accessibilityLabel={props.accessibilityLabel}
+      onChange={({ value }) => props.onChange(value ?? "")}
+      popupClass="rounded-md border border-border bg-popover py-1"
+      itemClass="px-3 py-1.5 focus:bg-accent selected:bg-accent"
+      trigger={
+        <View
+          role="button"
+          testID={props.testID}
+          class={`flex-row items-center gap-2 border border-input bg-background ${compact() ? "h-10 rounded-xl px-3.5" : "h-8 rounded px-2.5"} hover:border-ring`}
+        >
+          <Text class={`flex-1 ${compact() ? "text-[15px]" : "text-sm"} text-foreground`} style={{ numberOfLines: 1 }}>
+            {title()}
+          </Text>
+          <Text class="text-xs text-muted-foreground">▾</Text>
+        </View>
+      }
+    />
   );
 }
 
@@ -327,9 +354,14 @@ function WideCard(props: { title?: string; right?: JSX.Element; children?: JSX.E
   );
 }
 
-export function Stat(props: { label: string; value: string | number; tone?: Tone; hint?: string }) {
+export function Stat(props: { label: string; value: string | number; tone?: Tone; hint?: string; onPress?: () => void; testID?: string }) {
   return (
-    <View class={`min-w-[150px] flex-1 gap-1 bg-card px-4 py-3 ${compact() ? "rounded-2xl" : "rounded-lg border border-border"}`}>
+    <View
+      role={props.onPress ? "button" : undefined}
+      testID={props.testID}
+      onPress={props.onPress}
+      class={`min-w-[150px] flex-1 gap-1 bg-card px-4 py-3 ${compact() ? "rounded-2xl active:bg-secondary" : "rounded-lg border border-border"} ${props.onPress && !compact() ? "hover:border-ring" : ""}`}
+    >
       <Text class="text-xs text-muted-foreground">{props.label}</Text>
       <Text class={`text-2xl font-semibold ${props.tone && props.tone !== "muted" ? toneText[props.tone] : "text-card-foreground"}`}>{String(props.value)}</Text>
       {props.hint ? <Text class="text-xs text-muted-foreground">{props.hint}</Text> : null}
@@ -414,7 +446,7 @@ export function Code(props: { text: string; title?: string; what?: string; copy?
 export function Segmented<T extends string>(props: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <Scroll horizontal class="max-w-full grow-0 self-start">
-    <View class={`flex-row border border-border p-0.5 ${compact() ? "rounded-xl bg-secondary" : "rounded bg-muted"}`}>
+    <View class={`flex-row p-0.5 ${compact() ? "rounded-full bg-secondary" : "rounded border border-border bg-muted"}`}>
       {props.options.map((o) => (
         <View
           role="tab"
@@ -423,9 +455,9 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
             if (mobileOS && props.value !== o.value) Haptics.selection();
             props.onChange(o.value);
           }}
-          class={`${compact() ? "rounded-lg px-3.5 py-2" : "rounded px-2.5 py-1"} ${props.value === o.value ? "bg-background" : "hover:bg-background/60"}`}
+          class={`${compact() ? "rounded-full px-3 py-1.5" : "rounded px-2.5 py-1"} ${props.value === o.value ? "bg-background" : "hover:bg-background/60"}`}
         >
-          <Text class={`${compact() ? "text-sm" : "text-xs"} font-medium ${props.value === o.value ? "text-foreground" : "text-muted-foreground"}`}>{o.label}</Text>
+          <Text class={`${compact() ? "text-[13px]" : "text-xs"} font-medium ${props.value === o.value ? "text-foreground" : "text-muted-foreground"}`}>{o.label}</Text>
         </View>
       ))}
     </View>
@@ -511,8 +543,8 @@ export function refreshShare() {
 }
 refreshShare();
 
-/** Opens the system's share sheet with `text` (and a link). */
-export async function share(content: { title?: string; text?: string; url?: string }) {
+/** Opens the system's share sheet with `text`, a link or local files. */
+export async function share(content: { title?: string; text?: string; url?: string; files?: string[] }) {
   try {
     const Share = await loadShare();
     if (!Share) throw new Error("no share sheet here");
@@ -601,10 +633,10 @@ export function CopyButton(props: { text: string; what: string; label?: string; 
       accessibilityLabel={T.copy.action(props.what)}
       onPress={() => void copy(props.text, props.what)}
       hitSlop={8}
-      class={`flex-row items-center gap-1.5 ${compact() ? "h-8 rounded-full bg-secondary px-2.5 active:bg-accent" : "h-6 rounded px-1.5 hover:bg-accent"}`}
+      class={`flex-row items-center gap-1.5 ${compact() ? "h-7 rounded-full bg-secondary px-2.5 active:bg-accent" : "h-6 rounded px-1.5 hover:bg-accent"}`}
     >
-      <Image src={copyIcon} accessibilityLabel="" style={{ width: compact() ? 15 : 13, height: compact() ? 15 : 13, tintColor: token("muted-foreground") }} />
-      {props.label ? <Text class={`${compact() ? "text-[13px]" : "text-xs"} font-medium text-muted-foreground`}>{props.label}</Text> : null}
+      <Image src={copyIcon} accessibilityLabel="" style={{ width: compact() ? 14 : 13, height: compact() ? 14 : 13, tintColor: token("muted-foreground") }} />
+      {props.label ? <Text class={`${compact() ? "text-xs" : "text-xs"} font-medium text-muted-foreground`}>{props.label}</Text> : null}
     </View>
   );
 }

@@ -76,6 +76,16 @@ export const nav = createNavStack<Route>([{ name: "agents" }]);
 /** The mobile layout's tab: 0 Agents, 1 Activity, 2 Settings. */
 export const tab = signal(0);
 
+/** Live updates (the agents' event streams): on unless turned off, kept. */
+export const liveOn = signal(true);
+export async function loadLive() {
+  if ((await Storage.getItem(STORAGE.live)) === "0") liveOn.set(false);
+}
+export function setLive(on: boolean) {
+  liveOn.set(on);
+  void Storage.setItem(STORAGE.live, on ? "1" : "0");
+}
+
 export type Appearance = "system" | "light" | "dark";
 /** Light, dark or the system's: the user's choice, kept in storage. */
 export const appearance = signal<Appearance>("system");
@@ -119,9 +129,23 @@ const toggled = (list: string[], v: string, on?: boolean) => {
 export const toggleAgentOpen = (id: string, on?: boolean) => setSidebar({ open: toggled(sidebar().open, id, on) });
 export const toggleGroup = (g: string) => setSidebar({ closedGroups: toggled(sidebar().closedGroups, g) });
 
+/** What a section opens with when another screen sends you there with
+ * filters (the console's filtered links): its column filters, a search, a
+ * view (Logs: summary; Deliveries: board). Taken once, by the section. */
+export interface Preset { f?: Record<string, string>; q?: string; view?: string; open?: string }
+let preset: { id: string; section: Section; p: Preset } | null = null;
+export function takePreset(id: string, section: Section): Preset | null {
+  if (!preset || preset.id !== id || preset.section !== section) return null;
+  const p = preset.p;
+  preset = null;
+  return p;
+}
+
 /** Goes to `v`: the desktop's content pane, or the mobile layout's pages
- * (an agent opens its page of sections; a section is pushed over it). */
-export function go(v: View) {
+ * (an agent opens its page of sections; a section is pushed over it).
+ * `p` presets the section's filters. */
+export function go(v: View, p?: Preset) {
+  preset = p && v.kind === "agent" ? { id: v.id, section: v.section, p } : null;
   view.set(v);
   if (!compact()) return;
   if (v.kind === "settings") return tab.set(2);

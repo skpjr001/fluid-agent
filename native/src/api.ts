@@ -1,6 +1,7 @@
 // HTTP client for one fluid-agent console API (the admin listener), with the
 // agent's own token. Every call carries `Authorization: Bearer <token>`.
-import { LOG_PAGE, REQUEST_TIMEOUT_MS, T } from "./constants";
+import { localeSettings } from "nsh";
+import { REQUEST_TIMEOUT_MS, T } from "./constants";
 
 export interface Agent {
   id: string;
@@ -39,7 +40,61 @@ export interface Status {
   deployment: Note[];
 }
 
-export interface Page<T> { items: T[]; total: number; limit: number; offset: number }
+/** Every list's answer: one page of the matching rows, and how many match. */
+export interface Page<T> { items: T[]; total: number; limit: number; offset: number; sort: string[] }
+
+/** One request for a list, in the agent's list API (the console sends the
+ * same): column filters, a search, a sort, a page.
+ *   f: { route: "=pay", status: ">=400", ts: "24h.." } → f.route==pay&f.status=>=400&f.ts=24h..
+ * Text: contains, or "=exact"; numbers: 500, 5xx, >=400, 200-299; times:
+ * "from..to" (RFC3339 or 1h, 7d ago). */
+export interface ListQuery {
+  q?: string;
+  f?: Record<string, string>;
+  /** The logs summary's own filters (its groups). */
+  h?: Record<string, string>;
+  /** "col:desc,col2:asc" */
+  sort?: string;
+  offset?: number;
+  limit?: number;
+  /** A list's own parameters: level (logs), by (summary). */
+  params?: Record<string, string>;
+}
+
+/** The agent's lists and where they are. */
+export const LISTS = {
+  events: "/api/events",
+  deliveries: "/api/deliveries",
+  logs: "/api/logs",
+  summary: "/api/logs/summary",
+  webhooks: "/api/webhooks",
+  ingest: "/api/ingest",
+  profiles: "/api/profiles",
+  clients: "/api/proxy/clients",
+  routes: "/api/access/routes",
+} as const;
+export type ListName = keyof typeof LISTS;
+
+export function listParams(q: ListQuery): URLSearchParams {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q.params ?? {})) if (v) p.set(k, v);
+  if (q.q) p.set("q", q.q);
+  for (const [k, v] of Object.entries(q.f ?? {})) if (v) p.set("f." + k, v);
+  for (const [k, v] of Object.entries(q.h ?? {})) if (v) p.set("h." + k, v);
+  if (q.sort) p.set("sort", q.sort);
+  if (q.offset) p.set("offset", String(q.offset));
+  if (q.limit) p.set("limit", String(q.limit));
+  return p;
+}
+
+/** The device's zone for CSV times: an IANA name, or an offset (GMT+01:00). */
+export const timeZone = () => {
+  try {
+    return localeSettings().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
 
 export interface LogRow {
   id: number;
@@ -79,16 +134,23 @@ export interface EventRow {
   route: string;
   method: string;
   path: string;
+  query?: string;
+  vendor?: string;
+  event_type?: string;
   source_ip: string;
   body_size: number;
   status: string;
+  traceparent?: string;
 }
 export interface EventDetail extends EventRow {
   headers: Record<string, string[]> | null;
   body?: string;
   body_base64?: string;
+  body_purged?: boolean;
   deliveries?: DeliveryRow[];
 }
+
+export interface SummaryRow { key: string; count: number; errors: number; avg_ms: number; bytes_out: number; last_seen: string }
 
 export interface DeliveryRow {
   id: number;
@@ -103,23 +165,24 @@ export interface DeliveryRow {
   last_error?: string;
   duration_ms?: number;
   next_at: string;
+  created_at?: string;
   updated_at: string;
 }
 
 export interface ProxyClient { name: string; token: string; disabled: boolean; created_at?: string; updated_at?: string }
+/** The proxy's destination rules (its clients are a list: LISTS.clients). */
 export interface ProxyRules {
-  clients: ProxyClient[];
   allowed_hosts: string[];
   allowed_ports: number[];
   allow_private: boolean;
   private_allowlist: string[];
 }
 
+export interface RouteAccess { source: string; id: string; allowed_ips: string[]; default: boolean; auth: boolean; disabled?: boolean; updated_at?: string }
 export interface AccessView {
   proxy: string[];
   admin: string[];
   default: string[];
-  routes: { source: string; id: string; allowed_ips: string[]; default: boolean; auth: boolean }[];
   client_ip: string;
   admin_locked: boolean;
   trusted_proxies: string[];
@@ -213,41 +276,80 @@ export interface HealthReport {
   checked_at: string;
 }
 
+/** A GET whose answer is text (CSV), with the same errors as `call`. */
+async function text(agent: Agent, path: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(normalizeUrl(agent.url) + path, { headers: { Authorization: `Bearer ${agent.token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 4) });
+  } catch (e) {
+    throw new ApiError(T.api.unreachable(agent.name, errText(e)), 0);
+  }
+  const body = await res.text();
+  if (!res.ok) {
+    let msg = body.trim();
+    try {
+      const j = JSON.parse(body);
+      if (j && typeof j.error === "string") msg = j.error;
+    } catch {
+      // not JSON
+    }
+    throw new ApiError(res.status === 401 ? T.api.refused : msg || T.api.http(res.status), res.status);
+  }
+  return body;
+}
+
 export const api = {
   whoami: (a: Agent) => call<WhoAmI>(a, "GET", "/api/whoami"),
   status: (a: Agent) => call<Status>(a, "GET", "/api/status"),
   health: (a: Agent) => call<HealthReport>(a, "GET", "/api/health"),
   reload: (a: Agent) => call<{ reloaded: boolean; errors: Record<string, string> }>(a, "POST", "/api/reload"),
 
-  logs: (a: Agent, f: { kind?: string; level?: string; q?: string; since?: string; offset?: number; limit?: number }) =>
-    call<Page<LogRow>>(a, "GET", "/api/logs" + qs({ kind: f.kind, level: f.level, q: f.q, since: f.since, offset: f.offset, limit: f.limit ?? LOG_PAGE })),
+  /** One page of a list. */
+  page: <T>(a: Agent, list: ListName, q: ListQuery = {}) => {
+    const p = listParams(q).toString();
+    return call<Page<T>>(a, "GET", LISTS[list] + (p ? "?" + p : ""));
+  },
+  /** Every row of a list that matches `q` (paging ignored), as CSV with times in this device's zone. */
+  csv: (a: Agent, list: ListName, q: ListQuery = {}) => {
+    const p = listParams({ ...q, offset: undefined, limit: undefined });
+    p.set("format", "csv");
+    p.set("tz", timeZone());
+    return text(a, LISTS[list] + "?" + p);
+  },
+  logs: (a: Agent, q: ListQuery = {}) => api.page<LogRow>(a, "logs", q),
   log: (a: Agent, id: number) => call<LogDetail>(a, "GET", `/api/logs/${id}`),
-  summary: (a: Agent, by: string, since?: string) =>
-    call<{ items: { key: string; count: number; errors: number; avg_ms: number }[] }>(a, "GET", "/api/logs/summary" + qs({ by, since })),
+  summary: (a: Agent, by: string, q: ListQuery = {}) => api.page<SummaryRow>(a, "summary", { ...q, params: { ...q.params, by } }),
 
-  events: (a: Agent, f: { route?: string; status?: string; q?: string; offset?: number }) =>
-    call<Page<EventRow>>(a, "GET", "/api/events" + qs({ route: f.route, status: f.status, q: f.q, offset: f.offset, limit: 100 })),
+  events: (a: Agent, q: ListQuery = {}) => api.page<EventRow>(a, "events", q),
   event: (a: Agent, id: string) => call<EventDetail>(a, "GET", `/api/events/${encodeURIComponent(id)}`),
-  deliveries: (a: Agent, f: { status?: string; route?: string; offset?: number }) =>
-    call<Page<DeliveryRow>>(a, "GET", "/api/deliveries" + qs({ status: f.status, route: f.route, offset: f.offset, limit: 100 })),
+  deliveries: (a: Agent, q: ListQuery = {}) => api.page<DeliveryRow>(a, "deliveries", q),
   retryDelivery: (a: Agent, id: number) => call<{ queued: number }>(a, "POST", `/api/deliveries/${id}/retry`),
-  retryDead: (a: Agent) => call<{ queued: number }>(a, "POST", "/api/deliveries/retry-dead"),
+  /** Queues every dead delivery again, of one route or all. */
+  retryDead: (a: Agent, route?: string) => call<{ queued: number }>(a, "POST", "/api/deliveries/retry-dead" + qs({ route })),
 
-  list: (a: Agent, kind: ResourceKind) => call<Record<string, unknown>[]>(a, "GET", `/api/${kind}`),
+  list: (a: Agent, kind: ResourceKind, q: ListQuery = {}) => api.page<Record<string, unknown>>(a, kind, q),
+  get: (a: Agent, kind: ResourceKind, id: string) => call<Record<string, unknown>>(a, "GET", `/api/${kind}/${encodeURIComponent(id)}`),
   create: (a: Agent, kind: ResourceKind, obj: unknown) => call<Record<string, unknown>>(a, "POST", `/api/${kind}`, obj),
   update: (a: Agent, kind: ResourceKind, id: string, obj: unknown) =>
     call<Record<string, unknown>>(a, "PUT", `/api/${kind}/${encodeURIComponent(id)}`, obj),
   remove: (a: Agent, kind: ResourceKind, id: string) => call<void>(a, "DELETE", `/api/${kind}/${encodeURIComponent(id)}`),
 
   proxy: (a: Agent) => call<ProxyRules>(a, "GET", "/api/proxy"),
-  putProxy: (a: Agent, r: Omit<ProxyRules, "clients">) => call<ProxyRules>(a, "PUT", "/api/proxy", r),
+  clients: (a: Agent, q: ListQuery = {}) => api.page<ProxyClient>(a, "clients", q),
+  putProxy: (a: Agent, r: ProxyRules) => call<ProxyRules>(a, "PUT", "/api/proxy", r),
   addClient: (a: Agent, name: string) => call<ProxyClient>(a, "POST", "/api/proxy/clients", { name }),
   setClientDisabled: (a: Agent, name: string, disabled: boolean) =>
     call<ProxyClient>(a, "PATCH", `/api/proxy/clients/${encodeURIComponent(name)}`, { disabled }),
   rotateClient: (a: Agent, name: string) => call<ProxyClient>(a, "POST", `/api/proxy/clients/${encodeURIComponent(name)}/rotate`),
   deleteClient: (a: Agent, name: string) => call<void>(a, "DELETE", `/api/proxy/clients/${encodeURIComponent(name)}`),
 
+  /** Every webhook's and ingest rule's id, for route filters. */
+  routeIds: async (a: Agent) => {
+    const [w, i] = await Promise.all([api.list(a, "webhooks", { limit: 500 }), api.list(a, "ingest", { limit: 500 })]);
+    return [...w.items, ...i.items].map((x) => String(x.id)).sort();
+  },
   access: (a: Agent) => call<AccessView>(a, "GET", "/api/access"),
+  routes: (a: Agent, q: ListQuery = {}) => api.page<RouteAccess>(a, "routes", q),
   putAccess: (a: Agent, proxy: string[]) => call<AccessView>(a, "PUT", "/api/access", { proxy }),
   testAccess: (a: Agent, ip: string) => call<AccessTest>(a, "POST", "/api/access/test", { ip }),
 };
