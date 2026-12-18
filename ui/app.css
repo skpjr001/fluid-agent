@@ -1,4 +1,5 @@
 /* fluid-agent console — Atlassian-style tokens, light + dark */
+/* design: generated from design/tokens.json by `go test ./design -update`; do not edit */
 :root {
   --bg: #ffffff;
   --bg-sunken: #f7f8f9;
@@ -15,42 +16,118 @@
   --brand-text: #ffffff;
   --link: #0c66e4;
   --focus: #388bff;
-  --success-bg: #dcfff1; --success-text: #216e4e;
-  --danger-bg: #ffeceb;  --danger-text: #ae2e24; --danger: #c9372c;
-  --warn-bg: #fff7d6;    --warn-text: #7f5f01;
-  --info-bg: #e9f2ff;    --info-text: #0055cc;
-  --purple-bg: #f3f0ff;  --purple-text: #5e4db2;
-  --neutral-bg: #091e420f; --neutral-text: #44546f;
+  --success-bg: #dcfff1;
+  --success-text: #216e4e;
+  --danger-bg: #ffeceb;
+  --danger-text: #ae2e24;
+  --danger: #c9372c;
+  --warn-bg: #fff7d6;
+  --warn-text: #7f5f01;
+  --info-bg: #e9f2ff;
+  --info-text: #0055cc;
+  --purple-bg: #f3f0ff;
+  --purple-text: #5e4db2;
+  --neutral-bg: #091e420f;
+  --neutral-text: #44546f;
   --sidebar: #f7f8f9;
   --topbar: #ffffff;
-  --shadow: 0 8px 12px #091e4226, 0 0 1px #091e424f;
-  --radius: 3px;
+  --page-tint: #e3eeff;
+  --glass: #ffffffb8;
+  --glass-strong: #ffffffe0;
+  --glass-border: #ffffffa6;
+  --glass-edge: #091e421f;
+  --success-bold: #1f845a;
+  --warning-bold: #f5cd47;
+  --danger-bold: #c9372c;
+  --info-bold: #0c66e4;
+  --discovery-bold: #6e5dc6;
+  --on-bold: #ffffff;
+  --success-icon: #22a06b;
+  --warning-icon: #e2b203;
+  --blanket: #091e427a;
+  --shadow-raised: 0 1px 1px #091e4240, 0 0 1px #091e424f;
+  --shadow-floating: 0 8px 24px #091e421f, 0 0 1px #091e424f;
+  --shadow-overlay: 0 8px 12px #091e4226, 0 0 1px #091e424f;
+  --shadow: var(--shadow-overlay);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-full: 9999px;
+  --shape-control: var(--radius-full);
+  --shape-field: var(--radius-md);
+  --shape-tile: var(--radius-lg);
+  --shape-card: var(--radius-xl);
+  --shape-panel: var(--radius-2xl);
+  --shape-lozenge: var(--radius-sm);
+  --radius: var(--shape-lozenge);
+  --glass-blur: 24px;
+  --glass-saturate: 180%;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Ubuntu, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1d2125; --bg-sunken: #161a1d; --bg-hover: #2c333a; --bg-selected: #1c2b41; --bg-neutral: #a1bdd914;
-    --border: #38414a; --border-strong: #596773;
-    --text: #dee4ea; --text-subtle: #9fadbc; --text-subtlest: #8c9bab;
-    --brand: #579dff; --brand-hover: #85b8ff; --brand-text: #1d2125; --link: #579dff; --focus: #85b8ff;
-    --success-bg: #164b35; --success-text: #7ee2b8;
-    --danger-bg: #5d1f1a; --danger-text: #fd9891; --danger: #f87168;
-    --warn-bg: #533f04; --warn-text: #f8e6a0;
-    --info-bg: #09326c; --info-text: #85b8ff;
-    --purple-bg: #352c63; --purple-text: #b8acf6;
-    --neutral-bg: #a1bdd914; --neutral-text: #9fadbc;
-    --sidebar: #161a1d; --topbar: #1d2125;
-    --shadow: 0 8px 12px #03040442, 0 0 1px #03040480;
+    --bg: #1d2125;
+    --bg-sunken: #161a1d;
+    --bg-hover: #2c333a;
+    --bg-selected: #1c2b41;
+    --bg-neutral: #a1bdd914;
+    --border: #38414a;
+    --border-strong: #596773;
+    --text: #dee4ea;
+    --text-subtle: #9fadbc;
+    --text-subtlest: #8c9bab;
+    --brand: #579dff;
+    --brand-hover: #85b8ff;
+    --brand-text: #1d2125;
+    --link: #579dff;
+    --focus: #85b8ff;
+    --success-bg: #164b35;
+    --success-text: #7ee2b8;
+    --danger-bg: #5d1f1a;
+    --danger-text: #fd9891;
+    --danger: #f87168;
+    --warn-bg: #533f04;
+    --warn-text: #f8e6a0;
+    --info-bg: #09326c;
+    --info-text: #85b8ff;
+    --purple-bg: #352c63;
+    --purple-text: #b8acf6;
+    --neutral-bg: #a1bdd914;
+    --neutral-text: #9fadbc;
+    --sidebar: #161a1d;
+    --topbar: #1d2125;
+    --page-tint: #132745;
+    --glass: #22272bb8;
+    --glass-strong: #22272be0;
+    --glass-border: #ffffff1f;
+    --glass-edge: #00000066;
+    --success-bold: #4bce97;
+    --warning-bold: #f5cd47;
+    --danger-bold: #f87168;
+    --info-bold: #579dff;
+    --discovery-bold: #9f8fef;
+    --on-bold: #1d2125;
+    --success-icon: #2abb7f;
+    --warning-icon: #f5cd47;
+    --blanket: #10121499;
+    --shadow-raised: 0 1px 1px #03040480, 0 0 1px #03040480;
+    --shadow-floating: 0 8px 24px #03040466, 0 0 1px #03040480;
+    --shadow-overlay: 0 8px 12px #03040442, 0 0 1px #03040480;
+    --shadow: var(--shadow-overlay);
     color-scheme: dark;
   }
 }
+/* design: end */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--bg); color: var(--text);
-  font: 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Ubuntu, sans-serif;
+  font: 14px/20px var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--link); text-decoration: none; }
@@ -71,16 +148,16 @@ code, pre, .mono { font-family: var(--mono); font-size: 12px; }
 .global-search { width: 280px; max-width: 30vw; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-subtle); font-size: 12px; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
-.live.on .live-dot { background: #22a06b; box-shadow: 0 0 0 3px #22a06b33; }
+.live.on .live-dot { background: var(--success-icon); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-icon) 20%, transparent); }
 .avatar {
   width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center;
-  font-size: 11px; font-weight: 600; color: #fff; flex: none;
+  font-size: 11px; font-weight: 600; color: var(--on-bold); flex: none;
 }
 .avatar.sm { width: 20px; height: 20px; font-size: 9px; }
 
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); padding: 16px 8px; overflow-y: auto; }
 .project { display: flex; gap: 10px; align-items: center; padding: 4px 8px 16px; }
-.project-icon { width: 32px; height: 32px; border-radius: 4px; background: linear-gradient(135deg, #0c66e4, #6e5dc6); }
+.project-icon { width: 32px; height: 32px; border-radius: 4px; background: linear-gradient(135deg, var(--brand), var(--discovery-bold)); }
 .project-name { font-weight: 600; }
 .project-sub { color: var(--text-subtlest); font-size: 12px; }
 .nav-group { margin-top: 12px; }
@@ -110,7 +187,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12px; }
 .btn:hover { background: var(--bg-hover); color: var(--text); }
 .btn.primary { background: var(--brand); color: var(--brand-text); }
 .btn.primary:hover { background: var(--brand-hover); }
-.btn.danger { background: var(--danger); color: #fff; }
+.btn.danger { background: var(--danger); color: var(--on-bold); }
 .btn.subtle { background: transparent; }
 .btn.subtle:hover { background: var(--bg-hover); }
 .btn.sm { height: 24px; padding: 0 8px; font-size: 12px; }
@@ -135,7 +212,7 @@ label.field input:not([type=checkbox]), label.field select { width: 100%; }
 .toolbar input[type=search] { width: 240px; }
 .seg { display: inline-flex; border-radius: var(--radius); background: var(--bg-neutral); padding: 2px; }
 .seg button { border: 0; background: transparent; color: var(--text-subtle); font: inherit; font-weight: 500; padding: 4px 10px; border-radius: 2px; cursor: pointer; }
-.seg button.on { background: var(--bg); color: var(--brand); box-shadow: 0 1px 1px #091e4240; }
+.seg button.on { background: var(--bg); color: var(--brand); box-shadow: var(--shadow-raised); }
 
 /* ---------- lozenges (status pills) ---------- */
 .lz {
@@ -211,7 +288,7 @@ table.issues tr:last-child td { border-bottom: 0; }
 .board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; overflow-x: auto; align-items: start; }
 .column { background: var(--bg-sunken); border-radius: 6px; padding: 8px; min-height: 200px; min-width: 0; }
 .column h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--text-subtle); margin: 4px 6px 10px; display: flex; gap: 6px; align-items: center; }
-.bcard { background: var(--bg); border-radius: 4px; padding: 10px 12px; margin-bottom: 8px; box-shadow: 0 1px 1px #091e4240, 0 0 1px #091e424f; cursor: pointer; }
+.bcard { background: var(--bg); border-radius: 4px; padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow-raised); cursor: pointer; }
 .bcard:hover { background: var(--bg-hover); }
 .bcard .t { font-size: 13px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bcard .m { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-subtlest); }
@@ -241,7 +318,7 @@ pre.code { background: var(--bg-sunken); border: 1px solid var(--border); border
 .timeline .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- modal ---------- */
-.overlay { position: fixed; inset: 0; background: #091e427a; display: grid; place-items: center; z-index: 30; padding: 16px; }
+.overlay { position: fixed; inset: 0; background: var(--blanket); display: grid; place-items: center; z-index: 30; padding: 16px; }
 .modal { background: var(--bg); border-radius: 6px; box-shadow: var(--shadow); width: min(720px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
 .modal-head { padding: 20px 24px 8px; display: flex; align-items: center; gap: 12px; }
 .modal-head h2 { margin: 0; font-size: 20px; flex: 1; }
@@ -258,7 +335,7 @@ legend { font-size: 12px; font-weight: 700; color: var(--text-subtle); padding: 
 /* ---------- toasts ---------- */
 .toasts { position: fixed; bottom: 24px; left: 24px; display: flex; flex-direction: column; gap: 8px; z-index: 40; }
 .toast { background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 4px; box-shadow: var(--shadow); max-width: 420px; }
-.toast.err { background: var(--danger); color: #fff; }
+.toast.err { background: var(--danger); color: var(--on-bold); }
 
 /* ---------- login ---------- */
 .login { min-height: 100vh; display: grid; place-items: center; background: var(--bg-sunken); padding: 16px; }
@@ -326,3 +403,41 @@ td.empty-cell { white-space: normal !important; max-width: none !important; curs
 .pl-code { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 3px; background: var(--info-bg); color: var(--info-text); }
 pre.payload { max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 .pl-flag { font-family: var(--mono); font-size: 10px; padding: 0 4px; border-radius: 3px; background: var(--info-bg); color: var(--info-text); flex: none; }
+
+/* ---------- Liquid Glass ----------
+   The same design as the Fluid Agent app (design/tokens.json): glass bars,
+   panels, cards and capsule controls in Atlassian's colours, over the
+   sunken page washed with blue. Only design variables here. */
+body { background: linear-gradient(180deg, var(--page-tint) 0, var(--bg-sunken) 420px) fixed, var(--bg-sunken); }
+.glass, .topbar, .sidebar, .card, .panel, .table-wrap, .modal, .bcard {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid var(--glass-border);
+}
+.shell { grid-template-columns: 256px 1fr; grid-template-rows: 64px 1fr; gap: 0 4px; padding: 0 10px 10px 0; }
+.topbar { margin: 10px 0 0 10px; border-radius: var(--shape-control); box-shadow: var(--shadow-floating); border-bottom: 1px solid var(--glass-border); }
+.sidebar { margin: 10px 0 0 10px; border-radius: var(--shape-panel); box-shadow: var(--shadow-floating); border-right: 1px solid var(--glass-border); }
+.nav a { border-radius: var(--shape-field); }
+.card, .panel { border-radius: var(--shape-card); box-shadow: var(--shadow-raised); }
+.table-wrap { border-radius: var(--shape-card); box-shadow: var(--shadow-raised); }
+.bcard { border-radius: var(--shape-tile); }
+.bcard:hover { background: var(--glass-strong); }
+.modal { border-radius: var(--shape-panel); background: var(--glass-strong); box-shadow: var(--shadow-floating); }
+.banner { border-radius: var(--shape-card); border: 1px solid var(--glass-border); }
+.toast { border-radius: var(--shape-control); }
+
+/* capsule controls: clear glass, Atlassian blue for the primary action */
+.btn { border-radius: var(--shape-control); background: var(--glass); border: 1px solid var(--glass-border); color: var(--text); box-shadow: var(--shadow-raised);
+  -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); }
+.btn:hover { background: var(--glass-strong); }
+.btn.primary, .btn.danger { border-color: transparent; font-weight: 600; }
+.btn.subtle { box-shadow: none; border-color: transparent; background: transparent; }
+.btn.sm { border-radius: var(--shape-control); }
+.seg { border-radius: var(--shape-control); background: var(--glass); border: 1px solid var(--glass-border); }
+.seg button { border-radius: var(--shape-control); }
+.seg button.on { background: var(--bg); font-weight: 600; }
+input, select, textarea { border-radius: var(--shape-field); }
+
+/* Atlassian lozenges keep their small radius */
+.lz { border-radius: var(--shape-lozenge); }

@@ -27,6 +27,8 @@ import { checkLines } from "./screens/HealthChecks";
 import { byCondition, type Condition, condition, FleetHero, hostOf, Icon, LOOK, StatusIcon, Tile } from "./visual";
 import { agentById, agents, appearance, check, checkAll, editing, failingChecks, go, healthOf, nav, type Preset, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
 import { agentActions } from "./actions";
+import { GLASS, glass, pageBackground, SHAPE } from "./design";
+import { toneText } from "./ui";
 import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, openLink, Segmented, share, canShare, refreshShare, type Tone } from "./ui";
 import { rowActions } from "./screens/Logs";
 
@@ -89,6 +91,7 @@ function Page(props: { onRefresh: () => Promise<unknown>; children?: JSX.Element
     <Scroll
       testID={props.testID}
       class="flex-1 bg-muted"
+      style={pageBackground()}
       refreshing={refreshing()}
       onRefresh={() => {
         refreshing.set(true);
@@ -117,7 +120,9 @@ function Group(props: { title?: string; children?: JSX.Element; footer?: string 
   return (
     <View class="gap-2">
       {props.title ? <Caption text={props.title} /> : null}
-      <View class="gap-px overflow-hidden rounded-2xl bg-border">{props.children}</View>
+      <View class={`overflow-hidden ${GLASS}`} style={glass("card")}>
+        <View class="-mb-px">{props.children}</View>
+      </View>
       {props.footer ? <Text class="px-4 text-[13px] text-muted-foreground">{props.footer}</Text> : null}
     </View>
   );
@@ -130,7 +135,7 @@ const Chevron = () => <Icon src={chevron} color="muted-foreground" size={18} />;
  * a value or badge, and a chevron. */
 function Row(props: { title: string; detail?: string; caption?: string; leading?: JSX.Element; value?: string; badge?: { text: string; tone: Tone }; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" testID={props.testID} accessibilityLabel={props.title} onPress={props.onPress} class="min-h-[56px] flex-row items-center gap-3 bg-card px-4 py-3 active:bg-secondary">
+    <View role="button" testID={props.testID} accessibilityLabel={props.title} onPress={props.onPress} class="min-h-[56px] flex-row items-center gap-3 border-b border-glass-edge px-4 py-3 active:bg-glass-strong">
       {props.leading}
       <View class="flex-1 gap-0.5">
         <Text class="text-[16px] font-medium text-card-foreground" style={{ numberOfLines: 1 }}>
@@ -172,7 +177,7 @@ function AgentsPage() {
         <If
           when={list().length > 0}
           else={
-            <View class="items-center gap-4 rounded-3xl bg-card px-6 py-10">
+            <View class={`items-center gap-4 px-6 py-10 ${GLASS}`} style={glass("panel")}>
               <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
               <Text class="text-center text-[15px] text-muted-foreground">{T.mobile.emptyAgents}</Text>
               <Btn label={T.mobile.addAgent} variant="primary" onPress={() => editing.set({ mode: "add" })} />
@@ -198,11 +203,11 @@ function AgentsPage() {
 
 /** The answer to "is anything wrong?" before anything else, and how fresh it is. */
 function Tally(props: { label: string; value: string; tone: Tone }) {
-  const color = { ok: "text-success-foreground", bad: "text-danger-foreground", warn: "text-warning-foreground", info: "text-info-foreground", muted: "text-card-foreground" }[props.tone];
+  const color = props.tone === "muted" ? "text-card-foreground" : toneText[props.tone];
   return (
-    <View class="flex-1 gap-0.5 rounded-2xl bg-card px-3.5 py-3">
+    <View class={`flex-1 gap-0.5 px-3.5 py-3 ${GLASS}`} style={glass("card")}>
       <Text class={`text-[22px] font-bold ${color}`}>{props.value}</Text>
-      <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="text-xs font-medium text-subtle" style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
     </View>
@@ -282,7 +287,7 @@ function AgentPage(props: { id: string }) {
       }
     >
       <Page onRefresh={() => (a() ? check(a()!) : Promise.resolve())}>
-        <View class="gap-4 rounded-3xl bg-card p-4">
+        <View class={`gap-4 p-4 ${GLASS}`} style={glass("panel")}>
           <View class="flex-row items-center gap-3">
             <StatusIcon condition={cond()} size={44} />
             <View class="flex-1 gap-0.5">
@@ -357,7 +362,7 @@ function AgentPage(props: { id: string }) {
 /** A number worth a glance, a tap away from its section. */
 function Stat(props: { label: string; value: number; tone?: "bad"; onPress: () => void; testID?: string }) {
   return (
-    <View role="button" testID={props.testID} accessibilityLabel={`${props.label}: ${props.value}`} onPress={props.onPress} class={`flex-1 gap-0.5 rounded-2xl px-2.5 py-2.5 ${props.tone === "bad" ? "bg-danger active:bg-danger/80" : "bg-muted active:bg-secondary"}`}>
+    <View role="button" testID={props.testID} accessibilityLabel={`${props.label}: ${props.value}`} onPress={props.onPress} class={`flex-1 gap-0.5 px-2.5 py-2.5 ${props.tone === "bad" ? "bg-danger" : GLASS} active:opacity-80`} style={glass("control", { shape: "tile", elevation: "none", tint: props.tone === "bad" ? "danger" : undefined })}>
       <Text class={`text-[20px] font-bold ${props.tone === "bad" ? "text-danger-foreground" : "text-card-foreground"}`}>{String(props.value)}</Text>
       <Text class={`text-[11px] font-medium ${props.tone === "bad" ? "text-danger-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
         {props.label}
@@ -451,7 +456,7 @@ function ProblemCard(props: { p: Problem }) {
   const p = props.p;
   const bad = p.condition === "down";
   return (
-    <View role="button" accessibilityLabel={p.title} onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section }, p.section === "deliveries" ? { f: { status: "=dead" } } : undefined)} class={`flex-row items-center gap-3 rounded-2xl px-4 py-3.5 ${bad ? "bg-danger active:bg-danger/80" : "bg-warning active:bg-warning/80"}`}>
+    <View role="button" accessibilityLabel={p.title} onPress={() => go({ kind: "agent", id: p.agent.id, section: p.section }, p.section === "deliveries" ? { f: { status: "=dead" } } : undefined)} class={`flex-row items-center gap-3 px-4 py-3.5 active:opacity-80 ${bad ? "bg-danger" : "bg-warning"}`} style={glass("banner", { tint: bad ? "danger" : "warning" })}>
       <StatusIcon condition={p.condition} size={32} />
       <View class="flex-1 gap-0.5">
         <Text class={`text-[15px] font-semibold ${bad ? "text-danger-foreground" : "text-warning-foreground"}`} style={{ numberOfLines: 2 }}>
@@ -516,7 +521,7 @@ function ActivityPage() {
           <If
             when={problems().length > 0}
             else={
-              <View class="flex-row items-center gap-3 rounded-2xl bg-card px-4 py-3.5">
+              <View class={`flex-row items-center gap-3 px-4 py-3.5 ${GLASS}`} style={glass("card")}>
                 <StatusIcon condition="ok" size={32} />
                 <Text class="flex-1 text-[15px] font-medium text-card-foreground">{T.mobile.healthy}</Text>
               </View>
@@ -541,7 +546,7 @@ function ActivityPage() {
             ]}
           />
           <If when={visible().length === 0}>
-            <View class="rounded-2xl bg-card px-4 py-3.5">
+            <View class={`px-4 py-3.5 ${GLASS}`} style={glass("card")}>
               <Text class="text-[15px] text-muted-foreground">
                 {feed.loading() && !feed.data() ? T.app.loading : (feed.data() ?? []).length ? T.mobile.noMatch : T.mobile.nothing}
               </Text>
@@ -551,7 +556,7 @@ function ActivityPage() {
             <Group title={d.day}>
               {d.items.map(({ agent, l }) => (
                 <Actions title={T.logs.entryOf(agent.name, l.id)} actions={rowActions(l)}>
-                  <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-start gap-3 bg-card px-4 py-3 active:bg-secondary">
+                  <View role="button" onPress={() => shown.set({ agent, id: l.id })} class="flex-row items-start gap-3 border-b border-glass-edge px-4 py-3 active:bg-glass-strong">
                     <View class="pt-0.5">
                       <StatusIcon condition={l.level === "error" ? "down" : "attention"} size={26} />
                     </View>
@@ -585,7 +590,7 @@ function SettingsPage() {
   return (
     <NavPage title={T.mobile.settings} {...headerLook} headerTitle={<HeaderTitle title={T.mobile.settings} />}>
       <Page onRefresh={checkAll} testID="settings-page">
-        <View class="items-center gap-2 rounded-3xl bg-card px-4 py-6">
+        <View class={`items-center gap-2 px-4 py-6 ${GLASS}`} style={glass("panel")}>
           <Image src={logo} accessibilityLabel={T.app.name} style={{ width: 72, height: 72 }} />
           <Text class="text-xl font-bold text-card-foreground">{T.app.name}</Text>
           <Text class="text-[13px] text-muted-foreground">{T.app.version(appInfo().version ?? "dev", appInfo().build)}</Text>
@@ -593,7 +598,7 @@ function SettingsPage() {
         </View>
         <View class="gap-2">
           <Caption text={T.mobile.appearance} />
-          <View class="rounded-2xl bg-card p-3">
+          <View class={`p-3 ${GLASS}`} style={glass("card")}>
             <Segmented
               value={appearance()}
               onChange={setAppearance}
@@ -611,7 +616,7 @@ function SettingsPage() {
               <Row title={a.name} detail={hostOf(a.url)} leading={<StatusIcon condition={condition(a)} size={28} />} value={T.common.edit} onPress={() => editing.set({ mode: "edit", agent: a })} />
             </Actions>
           ))}
-          <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[56px] flex-row items-center gap-3 bg-card px-4 active:bg-secondary">
+          <View role="button" testID="settings-add" onPress={() => editing.set({ mode: "add" })} class="min-h-[56px] flex-row items-center gap-3 border-b border-glass-edge px-4 active:bg-glass-strong">
             <View class="h-7 w-7 items-center justify-center rounded-full bg-accent">
               <Icon src={plus} color="primary" size={16} />
             </View>
@@ -619,7 +624,7 @@ function SettingsPage() {
           </View>
         </Group>
         <Group title={T.mobile.security}>
-          <View class="gap-1 bg-card px-4 py-3">
+          <View class="gap-1 border-b border-glass-edge px-4 py-3">
             <Text class="text-[15px] font-medium text-card-foreground">{T.mobile.tokensStay}</Text>
             <Text class="text-[13px] text-muted-foreground">{T.mobile.tokensText}</Text>
           </View>
@@ -642,7 +647,8 @@ type TabItem = { key: string; title: string; icon: typeof tabAgents; badge?: str
  * its label under it, a badge; clear of the gesture bar. */
 function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: number) => void }) {
   return (
-    <View role="tablist" class="flex-row border-t border-border bg-background" style={{ paddingBottom: Math.max(safeArea().bottom, 6) }}>
+    <View class="bg-muted px-4 pt-1.5" style={{ paddingBottom: Math.max(safeArea().bottom, 10) }}>
+    <View role="tablist" class={`flex-row px-1.5 py-1 ${GLASS}`} style={glass("bar", { shape: "control" })}>
       {props.items.map((it, i) => (
         <View
           role="tab"
@@ -650,9 +656,10 @@ function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: nu
           accessibilityLabel={it.badge ? T.mobile.needAttention(it.title, it.badge) : it.title}
           accessibilityState={{ selected: props.selected === i }}
           onPress={() => props.onSelect(i)}
-          class="flex-1 items-center gap-1 pb-1 pt-2"
+          class={`flex-1 items-center gap-0.5 py-1.5 ${props.selected === i ? "bg-accent" : ""}`}
+          style={{ borderRadius: SHAPE.control }}
         >
-          <View class={`h-8 w-16 items-center justify-center rounded-full ${props.selected === i ? "bg-accent" : ""}`}>
+          <View class="h-7 w-12 items-center justify-center">
             <Image
               src={it.icon}
               accessibilityLabel=""
@@ -668,6 +675,7 @@ function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: nu
         </View>
       ))}
     </View>
+    </View>
   );
 }
 
@@ -676,7 +684,7 @@ export function MobileApp() {
   const pane = (i: number) => ({ flex: 1, display: tab() === i ? ("flex" as const) : ("none" as const) });
   const count = () => problems().length;
   return (
-    <View class="flex-1 bg-background">
+    <View class="flex-1 bg-muted">
       <View style={pane(0)}>
         <NavStack state={nav} testID="stack" class="flex-1">
           {(route: Route) => {

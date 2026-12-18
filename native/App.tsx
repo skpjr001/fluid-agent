@@ -16,6 +16,7 @@ import { System } from "./src/screens/System";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { MobileApp } from "./src/mobile";
 import { Sidebar, TopBar } from "./src/Sidebar";
+import { pageBackground } from "./src/design";
 import { agentById, loadAgents, loadAppearance, loadLive, loadSidebar, loaded, startPolling, view } from "./src/store";
 import { compact, SheetHost, Toaster } from "./src/ui";
 
@@ -53,8 +54,8 @@ function Content() {
 function DesktopApp() {
   return (
     <View
-      class="flex-1 flex-row bg-background"
-      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
+      class="flex-1 flex-row bg-muted"
+      style={{ ...pageBackground(), paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
     >
       <Sidebar />
       <View class="flex-1">

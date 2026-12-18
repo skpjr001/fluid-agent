@@ -2,7 +2,7 @@
   "name": "Fluid Agent",
   "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 14,
+  "build": 15,
   "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
@@ -42,7 +42,7 @@
   "theme": {
     "cssVars": {
       "theme": {
-        "radius": "0.375rem"
+        "radius": "8px"
       },
       "light": {
         "background": "#ffffff",
@@ -79,7 +79,29 @@
         "danger-foreground": "#ae2e24",
         "info": "#e9f2ff",
         "info-foreground": "#0055cc",
-        "grouped": "#f1f2f4"
+        "grouped": "#f1f2f4",
+        "subtle": "#44546f",
+        "discovery": "#f3f0ff",
+        "discovery-foreground": "#5e4db2",
+        "success-bold": "#1f845a",
+        "warning-bold": "#f5cd47",
+        "danger-bold": "#c9372c",
+        "info-bold": "#0c66e4",
+        "discovery-bold": "#6e5dc6",
+        "neutral-bold": "#626f86",
+        "bold-foreground": "#ffffff",
+        "warning-bold-foreground": "#172b4d",
+        "page-tint": "#e3eeff",
+        "glass": "#ffffffb8",
+        "glass-strong": "#ffffffe0",
+        "glass-border": "#ffffffa6",
+        "glass-edge": "#091e421f",
+        "neutral": "#091e420f",
+        "border-strong": "#b7b9be",
+        "primary-hover": "#0055cc",
+        "success-icon": "#22a06b",
+        "warning-icon": "#e2b203",
+        "blanket": "#091e427a"
       },
       "dark": {
         "background": "#1d2125",
@@ -116,7 +138,29 @@
         "danger-foreground": "#fd9891",
         "info": "#09326c",
         "info-foreground": "#85b8ff",
-        "grouped": "#161a1d"
+        "grouped": "#161a1d",
+        "subtle": "#9fadbc",
+        "discovery": "#352c63",
+        "discovery-foreground": "#b8acf6",
+        "success-bold": "#4bce97",
+        "warning-bold": "#f5cd47",
+        "danger-bold": "#f87168",
+        "info-bold": "#579dff",
+        "discovery-bold": "#9f8fef",
+        "neutral-bold": "#8c9bab",
+        "bold-foreground": "#1d2125",
+        "warning-bold-foreground": "#1d2125",
+        "page-tint": "#132745",
+        "glass": "#22272bb8",
+        "glass-strong": "#22272be0",
+        "glass-border": "#ffffff1f",
+        "glass-edge": "#00000066",
+        "neutral": "#a1bdd914",
+        "border-strong": "#596773",
+        "primary-hover": "#85b8ff",
+        "success-icon": "#2abb7f",
+        "warning-icon": "#f5cd47",
+        "blanket": "#10121499"
       }
     }
   },

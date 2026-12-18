@@ -11,6 +11,8 @@ export { compact };
 
 const mobileOS = platform.os === "ios" || platform.os === "android";
 
+import { GLASS, glass, SHAPE } from "./design";
+
 type ModalProps = { open: boolean; title: string; onClose: () => void; width?: number; children?: JSX.Element; footer?: JSX.Element };
 
 /** A modal: a centred panel on a wide window; on a phone a bottom sheet
@@ -155,23 +157,29 @@ export const plural = T.common.plural;
 
 // ---------------------------------------------------------------- tones
 
-export type Tone = "ok" | "warn" | "bad" | "info" | "muted";
+/** Atlassian's semantic appearances: ok success, warn moved, bad removed,
+ * info in progress, new discovery, muted default. */
+export type Tone = "ok" | "warn" | "bad" | "info" | "new" | "muted";
 
 // The admin console's lozenges: a tinted background and a darker text of
 // the same hue (theme tokens, light and dark).
-const toneBox: Record<Tone, string> = {
+/** A tone's subtle surface. */
+export const toneBox: Record<Tone, string> = {
   ok: "bg-success border-transparent",
   warn: "bg-warning border-transparent",
   bad: "bg-danger border-transparent",
   info: "bg-info border-transparent",
+  new: "bg-discovery border-transparent",
   muted: "bg-secondary border-transparent",
 };
-const toneText: Record<Tone, string> = {
+/** A tone's text colour (the subtle surface's foreground). */
+export const toneText: Record<Tone, string> = {
   ok: "text-success-foreground",
   warn: "text-warning-foreground",
   bad: "text-danger-foreground",
   info: "text-info-foreground",
-  muted: "text-muted-foreground",
+  new: "text-discovery-foreground",
+  muted: "text-subtle",
 };
 
 export function statusTone(status?: number): Tone {
@@ -209,8 +217,8 @@ export function deliveryTone(s?: string): Tone {
 export function Badge(props: { text: string; tone?: Tone }) {
   const t = () => props.tone ?? "muted";
   return (
-    <View class={`self-start rounded border px-1.5 py-0.5 ${toneBox[t()]}`}>
-      <Text class={`text-[11px] font-bold uppercase ${toneText[t()]}`}>{props.text}</Text>
+    <View class={`self-start px-1 py-px ${toneBox[t()]}`} style={{ borderRadius: SHAPE.lozenge }}>
+      <Text class={`text-[11px] font-bold uppercase ${toneText[t()]}`} style={{ numberOfLines: 1 }}>{props.text}</Text>
     </View>
   );
 }
@@ -232,17 +240,25 @@ export function Btn(props: {
   testID?: string;
 }) {
   const v = () => props.variant ?? "secondary";
+  // capsules of glass: primary and danger are tinted (Atlassian blue, red),
+  // secondary is clear glass, ghost has none
   const box = () =>
     ({
-      primary: "bg-primary active:bg-primary/85 hover:bg-primary/90",
-      secondary: compact() ? "bg-secondary active:bg-accent" : "bg-secondary border border-border hover:bg-accent active:bg-accent/80",
+      primary: "bg-primary hover:bg-primary-hover active:opacity-85",
+      secondary: `${GLASS} hover:bg-glass-strong active:opacity-80`,
       ghost: "hover:bg-accent active:bg-accent/80",
-      danger: "bg-destructive hover:bg-destructive/90 active:bg-destructive/80",
+      danger: "bg-destructive hover:opacity-90 active:opacity-80",
     })[v()];
-  const txt = () => ({ primary: "text-primary-foreground", secondary: "text-secondary-foreground", ghost: "text-foreground", danger: "text-primary-foreground" })[v()];
+  const material = () =>
+    ({
+      primary: glass("prominent", { tint: "primary" }),
+      secondary: glass("control"),
+      ghost: { borderRadius: SHAPE.control },
+      danger: glass("prominent", { tint: "destructive" }),
+    })[v()];
+  const txt = () => ({ primary: "text-primary-foreground", secondary: "text-foreground", ghost: "text-primary", danger: "text-bold-foreground" })[v()];
   const off = () => !!(props.disabled || props.busy);
-  const size = () =>
-    compact() ? (props.small ? "h-8 rounded-full px-3" : "h-9 rounded-full px-4") : props.small ? "h-7 rounded px-2.5" : "h-8 rounded px-3";
+  const size = () => (compact() ? (props.small ? "h-8 px-3" : "h-9 px-4") : props.small ? "h-7 px-3" : "h-8 px-3.5");
   return (
     <View
       role="button"
@@ -253,8 +269,9 @@ export function Btn(props: {
       accessibilityState={{ disabled: off(), busy: !!props.busy }}
       hitSlop={compact() ? 6 : undefined}
       class={`flex-row items-center justify-center ${size()} ${box()} ${off() ? "opacity-50" : ""}`}
+      style={material()}
     >
-      <Text class={`${compact() ? "text-[13px]" : props.small ? "text-xs" : "text-sm"} font-medium ${txt()}`} style={{ numberOfLines: 1 }}>{props.busy ? "…" : props.label}</Text>
+      <Text class={`${compact() ? "text-[13px]" : props.small ? "text-xs" : "text-sm"} ${v() === "secondary" ? "font-medium" : "font-semibold"} ${txt()}`} style={{ numberOfLines: 1 }}>{props.busy ? "…" : props.label}</Text>
     </View>
   );
 }
@@ -334,7 +351,7 @@ export function Card(props: { title?: string; right?: JSX.Element; children?: JS
             {props.right}
           </View>
         ) : null}
-        <View class="gap-3 rounded-2xl bg-card p-4">{props.children}</View>
+        <View class={`gap-3 p-4 ${GLASS}`} style={glass("card")}>{props.children}</View>
       </View>
     </If>
   );
@@ -342,9 +359,9 @@ export function Card(props: { title?: string; right?: JSX.Element; children?: JS
 
 function WideCard(props: { title?: string; right?: JSX.Element; children?: JSX.Element; class?: string }) {
   return (
-    <View class={`rounded-lg border border-border bg-card ${props.class ?? ""}`}>
+    <View class={`${GLASS} ${props.class ?? ""}`} style={glass("card")}>
       {props.title ? (
-        <View class="flex-row items-center gap-2 border-b border-border px-4 py-2.5">
+        <View class="flex-row items-center gap-2 border-b border-glass-edge px-4 py-3">
           <Text class="flex-1 text-sm font-semibold text-card-foreground">{props.title}</Text>
           {props.right}
         </View>
@@ -360,9 +377,10 @@ export function Stat(props: { label: string; value: string | number; tone?: Tone
       role={props.onPress ? "button" : undefined}
       testID={props.testID}
       onPress={props.onPress}
-      class={`min-w-[150px] flex-1 gap-1 bg-card px-4 py-3 ${compact() ? "rounded-2xl active:bg-secondary" : "rounded-lg border border-border"} ${props.onPress && !compact() ? "hover:border-ring" : ""}`}
+      class={`min-w-[150px] flex-1 gap-1 px-4 py-3 ${GLASS} ${props.onPress ? "hover:border-ring active:opacity-80" : ""}`}
+      style={glass(props.onPress ? "control" : "card", { shape: "card" })}
     >
-      <Text class="text-xs text-muted-foreground">{props.label}</Text>
+      <Text class="text-xs font-medium text-subtle">{props.label}</Text>
       <Text class={`text-2xl font-semibold ${props.tone && props.tone !== "muted" ? toneText[props.tone] : "text-card-foreground"}`}>{String(props.value)}</Text>
       {props.hint ? <Text class="text-xs text-muted-foreground">{props.hint}</Text> : null}
     </View>
@@ -446,7 +464,7 @@ export function Code(props: { text: string; title?: string; what?: string; copy?
 export function Segmented<T extends string>(props: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
     <Scroll horizontal class="max-w-full grow-0 self-start">
-    <View class={`flex-row p-0.5 ${compact() ? "rounded-full bg-secondary" : "rounded border border-border bg-muted"}`}>
+    <View class={`flex-row p-0.5 ${GLASS}`} style={glass("control", { elevation: "none" })}>
       {props.options.map((o) => (
         <View
           role="tab"
@@ -455,9 +473,10 @@ export function Segmented<T extends string>(props: { options: { value: T; label:
             if (mobileOS && props.value !== o.value) Haptics.selection();
             props.onChange(o.value);
           }}
-          class={`${compact() ? "rounded-full px-3 py-1.5" : "rounded px-2.5 py-1"} ${props.value === o.value ? "bg-background" : "hover:bg-background/60"}`}
+          class={`${compact() ? "px-3 py-1.5" : "px-3 py-1"} ${props.value === o.value ? "bg-card" : "hover:bg-card/50"}`}
+          style={{ borderRadius: SHAPE.control, ...(props.value === o.value ? { boxShadow: glass("control").boxShadow } : {}) }}
         >
-          <Text class={`${compact() ? "text-[13px]" : "text-xs"} font-medium ${props.value === o.value ? "text-foreground" : "text-muted-foreground"}`}>{o.label}</Text>
+          <Text class={`${compact() ? "text-[13px]" : "text-xs"} ${props.value === o.value ? "font-semibold text-primary" : "font-medium text-subtle"}`}>{o.label}</Text>
         </View>
       ))}
     </View>
@@ -471,9 +490,9 @@ export function PageHeader(props: { title: string; subtitle?: string; right?: JS
     <View class={compact() ? "gap-3 px-1" : "gap-3 pb-1"}>
       <View class="gap-0.5">
         <If when={!compact()}>
-          <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+          <Text class="text-[24px] font-semibold text-foreground">{props.title}</Text>
         </If>
-        {props.subtitle ? <Text class="text-sm text-muted-foreground">{props.subtitle}</Text> : null}
+        {props.subtitle ? <Text class="text-sm text-subtle">{props.subtitle}</Text> : null}
       </View>
       {props.right ? <View class="flex-row flex-wrap items-center gap-2">{props.right}</View> : null}
     </View>

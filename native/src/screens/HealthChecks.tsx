@@ -55,7 +55,7 @@ export function HealthChecks(props: { agentId: string }) {
             </If>
             {(c() ? checkLines(c()!) : []).map((l) => (
               <View testID={`check-${l.key}`} accessibilityLabel={`${l.name}: ${l.state}`} class="flex-row items-start gap-3 border-b border-border pb-2.5">
-                <View class={`mt-1 h-2.5 w-2.5 rounded-full ${l.ok ? "bg-[#22a06b]" : "bg-destructive"}`} />
+                <View class={`mt-1 h-2.5 w-2.5 rounded-full ${l.ok ? "bg-success-icon" : "bg-destructive"}`} />
                 <View class="flex-1 gap-0.5">
                   <Text class="text-sm font-medium text-foreground">{l.name}</Text>
                   <Text role="button" onPress={() => void copy(l.where, T.checks.names[l.key] ?? l.key)} class="font-mono text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>

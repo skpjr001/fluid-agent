@@ -1,6 +1,7 @@
 // Light and dark: the app follows the system, or the choice in Settings,
 // with the admin console's palettes (nsh.json "theme").
 import { expect, open, test } from "nsh/test";
+import tokens from "../design/tokens.json";
 
 const A = "http://agent-a.test:9000";
 const network = {
@@ -18,9 +19,11 @@ const network = {
 const storage = { agents: JSON.stringify([{ id: "a", name: "mumbai-1", url: A, token: "t" }]) };
 const bg = (app: Awaited<ReturnType<typeof open>>, sel: string) => app.viewStyle(sel)?.backgroundColor?.slice(0, 7);
 
-// muted (the phone's page background) and primary in each palette
-const LIGHT = { page: "#f7f8f9", primary: "#0c66e4" };
-const DARK = { page: "#161a1d", primary: "#579dff" };
+// The expected colours come from the design system itself, not from copies.
+const C = tokens.color;
+const rgb = (hex: string) => hex.slice(0, 7);
+const LIGHT = { page: C.muted.light, primary: C.primary.light, glass: rgb(C.glass.light) };
+const DARK = { page: C.muted.dark, primary: C.primary.dark, glass: rgb(C.glass.dark) };
 
 test("a phone follows the system's appearance", async () => {
   const app = await open("./App.tsx", { width: 412, height: 915, platform: "android", colorScheme: "dark", storage, network });
@@ -54,14 +57,14 @@ test("Settings overrides the system's appearance, and it is remembered", async (
 const PLATFORMS = [
   { os: "android", width: 412, height: 915, page: "agents-page", surface: { light: LIGHT.page, dark: DARK.page } },
   { os: "ios", width: 390, height: 844, page: "agents-page", surface: { light: LIGHT.page, dark: DARK.page } },
-  { os: "macos", width: 1280, height: 820, page: "sidebar", surface: { light: "#f7f8f9", dark: "#161a1d" } },
-  { os: "windows", width: 1280, height: 820, page: "sidebar", surface: { light: "#f7f8f9", dark: "#161a1d" } },
-  { os: "linux", width: 1280, height: 820, page: "sidebar", surface: { light: "#f7f8f9", dark: "#161a1d" } },
-  { os: "web", width: 1280, height: 820, page: "sidebar", surface: { light: "#f7f8f9", dark: "#161a1d" } },
+  { os: "macos", width: 1280, height: 820, page: "sidebar-panel", surface: { light: LIGHT.glass, dark: DARK.glass } },
+  { os: "windows", width: 1280, height: 820, page: "sidebar-panel", surface: { light: LIGHT.glass, dark: DARK.glass } },
+  { os: "linux", width: 1280, height: 820, page: "sidebar-panel", surface: { light: LIGHT.glass, dark: DARK.glass } },
+  { os: "web", width: 1280, height: 820, page: "sidebar-panel", surface: { light: LIGHT.glass, dark: DARK.glass } },
 ] as const;
 
 // background (inputs) in each palette
-const INPUT = { light: "#ffffff", dark: "#1d2125" };
+const INPUT = { light: C.background.light, dark: C.background.dark };
 
 for (const p of PLATFORMS) {
   test(`${p.os}: follows the system's light and dark`, async () => {

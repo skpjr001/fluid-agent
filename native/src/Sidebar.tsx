@@ -15,6 +15,7 @@ import type { Agent } from "./api";
 import { T } from "./constants";
 import { agents, editing, failingChecks, go, healthOf, SECTIONS, type Section, setSidebar, sidebar, toggleAgentOpen, toggleGroup, view } from "./store";
 import { Badge } from "./ui";
+import { GLASS, glass } from "./design";
 import { byCondition, condition, hostOf, Icon, type IconAsset, SECTION_ICON, StatusIcon } from "./visual";
 
 const openId = () => {
@@ -43,7 +44,8 @@ export function Sidebar() {
 
 function FullSidebar() {
   return (
-    <View testID="sidebar" class="w-[264px] border-r border-sidebar-border bg-sidebar">
+    <View testID="sidebar" class="py-2.5 pl-2.5">
+    <View testID="sidebar-panel" class={`w-[256px] flex-1 overflow-hidden ${GLASS}`} style={glass("panel")}>
       <View class="flex-row items-center gap-2.5 px-4 pb-3 pt-4">
         <Image src={logo} accessibilityLabel="" style={{ width: 26, height: 26 }} />
         <Text class="flex-1 text-base font-semibold text-foreground">{T.app.name}</Text>
@@ -71,19 +73,20 @@ function FullSidebar() {
             testID="nav-add"
             accessibilityLabel={T.nav.addAgent}
             onPress={() => editing.set({ mode: "add" })}
-            class="mt-2 flex-row items-center gap-2 rounded-lg border border-dashed border-sidebar-border px-2.5 py-2 hover:bg-sidebar-accent/60"
+            class="mt-2 flex-row items-center gap-2 rounded-lg border border-dashed border-glass-edge px-2.5 py-2 hover:bg-sidebar-accent/60"
           >
             <Icon src={plus} color="muted-foreground" size={16} />
             <Text class="text-sm text-muted-foreground">{T.nav.addAgent.replace(/^\+\s*/, "")}</Text>
           </View>
         </View>
       </Scroll>
-      <View testID="sidebar-footer" class="gap-1 border-t border-sidebar-border px-2.5 pb-3 pt-2">
+      <View testID="sidebar-footer" class="gap-1 border-t border-glass-edge px-2.5 pb-3 pt-2">
         <Item label={T.nav.settings} icon={icSystem} selected={view().kind === "settings"} onPress={() => go({ kind: "settings" })} testID="nav-settings" />
         <Text testID="app-version" class="px-2.5 text-[11px] text-muted-foreground">
           {T.app.version(appInfo().version ?? "dev", appInfo().build)}
         </Text>
       </View>
+    </View>
     </View>
   );
 }
@@ -211,7 +214,8 @@ function IconButton(props: { src: IconAsset; label: string; onPress: () => void;
 /** The folded sidebar: icons only, each with its name for screen readers. */
 function Rail() {
   return (
-    <View testID="sidebar" class="w-[60px] items-center border-r border-sidebar-border bg-sidebar">
+    <View testID="sidebar" class="py-2.5 pl-2.5">
+    <View testID="sidebar-panel" class={`w-[56px] flex-1 items-center overflow-hidden ${GLASS}`} style={glass("panel")}>
       <View class="items-center gap-2 pb-2 pt-4">
         <Image src={logo} accessibilityLabel="" style={{ width: 26, height: 26 }} />
         <IconButton src={sidebarIcon} label={T.nav.expand} onPress={() => setSidebar({ collapsed: false })} testID="sidebar-toggle" />
@@ -244,9 +248,10 @@ function Rail() {
           <IconButton src={plus} label={T.nav.addAgent.replace(/^\+\s*/, "")} onPress={() => editing.set({ mode: "add" })} testID="nav-add" />
         </View>
       </Scroll>
-      <View testID="sidebar-footer" class="items-center border-t border-sidebar-border pb-3 pt-2">
+      <View testID="sidebar-footer" class="items-center border-t border-glass-edge pb-3 pt-2">
         <IconButton src={icSystem} label={T.nav.settings} selected={view().kind === "settings"} onPress={() => go({ kind: "settings" })} testID="nav-settings" />
       </View>
+    </View>
     </View>
   );
 }
@@ -261,7 +266,8 @@ export function TopBar() {
     return { icon: SECTION_ICON[v.section], label: s?.label ?? v.section, agent: agents().find((a) => a.id === v.id) };
   };
   return (
-    <View testID="top-bar" class="h-12 flex-row items-center gap-2 border-b border-border bg-background px-6">
+    <View class="px-7 pt-2.5">
+    <View testID="top-bar" class={`h-11 flex-row items-center gap-2 px-4 ${GLASS}`} style={glass("bar", { shape: "control" })}>
       <If when={crumb().agent}>
         <View role="button" testID="crumb-agent" onPress={() => openAgent(crumb().agent!)} class="flex-row items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent">
           <StatusIcon condition={condition(crumb().agent!)} size={18} />
@@ -270,7 +276,8 @@ export function TopBar() {
         <Icon src={chevron} color="muted-foreground" size={14} />
       </If>
       <Icon src={crumb().icon} color="muted-foreground" size={16} />
-      <Text class="text-sm text-muted-foreground">{crumb().label}</Text>
+      <Text class="text-sm text-subtle">{crumb().label}</Text>
+    </View>
     </View>
   );
 }

@@ -5,6 +5,7 @@ import type { Agent } from "../api";
 import { T } from "../constants";
 import { agents, checkAll, editing, failingChecks, go, healthOf } from "../store";
 import { Actions, Badge, Btn, Empty, fmtAgo, fmtUptime, PageHeader, plural, Stat } from "../ui";
+import { GLASS, glass, SHAPE } from "../design";
 import { byCondition, condition, FleetHero, StatusIcon } from "../visual";
 import { checksSummary } from "./HealthChecks";
 import { agentActions } from "../actions";
@@ -71,7 +72,8 @@ function AgentCard(props: { agent: Agent }) {
       role="button"
       testID={`agent-card-${a.name}`}
       onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
-      class="w-[340px] gap-3.5 rounded-2xl border border-border bg-card p-5 hover:border-ring"
+      class={`w-[340px] gap-3.5 p-5 hover:border-ring ${GLASS}`}
+      style={glass("card")}
     >
       <View class="flex-row items-center gap-3">
         <StatusIcon condition={condition(a)} size={38} />
@@ -96,7 +98,7 @@ function AgentCard(props: { agent: Agent }) {
         }
       >
         <If when={s()} else={<Text class="text-sm text-muted-foreground">{T.health.checking}</Text>}>
-          <View class="gap-1.5 rounded-xl bg-secondary/60 px-3 py-2.5">
+          <View class="gap-1.5 bg-glass-strong px-3 py-2.5" style={{ borderRadius: SHAPE.tile }}>
             <Row k={T.fleet.version} v={s()?.version ?? ""} />
             <Row k={T.fleet.uptime} v={fmtUptime(s()?.uptime_sec)} />
             <Row k={T.fleet.routes} v={T.fleet.routesValue(s()?.config.webhooks ?? 0, s()?.config.ingest_rules ?? 0, s()?.config.profiles ?? 0)} />

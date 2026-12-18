@@ -81,11 +81,28 @@ Every list uses the agent's list API (see [Tables](../README.md#tables-column-fi
 
 The app follows the system's appearance on every platform (`"appearance": "system"` in `nsh.json`), switching live when the system does. **Settings → Appearance** (the Settings tab on phones, Settings at the foot of the sidebar on desktops) can pin it to Light or Dark instead; the choice is remembered.
 
-- **Colours:** both palettes are the built-in console's (`theme` in `nsh.json`), and every colour in the app comes from them.
+- **Colours:** both palettes come from the design system (below), the same one the built-in console uses.
 - **System parts:** NSH hands the appearance to the parts the platform draws: window title bars, the status bar, native headers, alerts, inputs and the keyboard.
 - **Launch screen (Android and iOS):** white in light mode and the console's dark grey in dark mode, so opening the app at night doesn't flash white. It uses `assets/splash.png`, sized so Android 12+'s round crop keeps the whole mark.
 
 `appearance.test.tsx` checks both palettes on Android, iOS, macOS, Windows, Linux and the web.
+
+## Design system
+
+One design for every platform: **Liquid Glass** surfaces in **Atlassian's colours and meanings**.
+
+- **Liquid Glass:** the sidebar, top bar, tab bar, cards, buttons and segmented controls are glass (nsh's `glassEffect`). iOS 26 and macOS 26 draw Apple's own Liquid Glass and Android 13+ a matching glass; Linux, Windows and older systems draw a backdrop blur over a translucent fill. Controls are capsules, and corners nest: cards inside panels, fields and tiles inside cards.
+- **Atlassian:** blue `#0C66E4` for primary actions and selection; lozenges (uppercase status labels) for success, removed, in progress, new, moved and default; bold status colours for the health icons; and ADS's text, subtle and subtlest greys.
+
+**One source of truth:** [`design/tokens.json`](../design/tokens.json) is the only place design values are written: colours (light and dark), radii, each component's shape, each surface's glass material, shadows and fonts. `go test ./design -update` writes them into:
+
+| Output | Used by |
+|---|---|
+| `nsh.json` `theme` | the app's colour tokens on every platform |
+| `src/design.gen.ts` | the app's radii, shapes, materials and shadows (through `src/design.ts`) |
+| `ui/app.css` design block | the console's CSS variables |
+
+`go test ./design` (part of CI) fails when any output differs from `tokens.json`, or when a colour is written anywhere else in the app's source or the console's CSS. To change the design, edit `tokens.json` and run `go test ./design -update`. The app's tests read their expected colours from `tokens.json` too.
 
 ## Where tokens are kept
 

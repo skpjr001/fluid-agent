@@ -54,9 +54,9 @@ export const STORAGE = { agents: "agents", appearance: "appearance", sidebar: "s
 
 /** The status dot's colours (the admin console's green and yellow). */
 export const DOT_CLASS = {
-  up: "bg-[#22a06b]",
+  up: "bg-success-icon",
   down: "bg-destructive",
-  checking: "bg-[#e2b203]",
+  checking: "bg-warning-icon",
   unknown: "bg-muted-foreground/40",
 } as const;
 

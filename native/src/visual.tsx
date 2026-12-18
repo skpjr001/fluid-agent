@@ -21,6 +21,7 @@ import type { Agent } from "./api";
 import { T } from "./constants";
 import { agents, compact, failingChecks, healthOf, type Section } from "./store";
 import { fmtAgo } from "./ui";
+import { GLASS, glass, SHAPE } from "./design";
 
 export type IconAsset = typeof chevron;
 /** A line icon tinted with a theme colour. */
@@ -48,10 +49,10 @@ const RANK: Record<Condition, number> = { down: 0, attention: 1, checking: 2, ok
 export const byCondition = (list: Agent[]) => [...list].sort((x, y) => RANK[condition(x)] - RANK[condition(y)] || x.name.localeCompare(y.name));
 
 export const LOOK: Record<Condition, { glyph: IconAsset; box: string; ink: Ink; label: string }> = {
-  ok: { glyph: icCheck, box: "bg-success", ink: "success-foreground", label: "healthy" },
-  attention: { glyph: alertIcon, box: "bg-warning", ink: "warning-foreground", label: "needs attention" },
-  down: { glyph: cross, box: "bg-danger", ink: "danger-foreground", label: "unreachable" },
-  checking: { glyph: clock, box: "bg-secondary", ink: "muted-foreground", label: "checking" },
+  ok: { glyph: icCheck, box: "bg-success-bold", ink: "bold-foreground", label: "healthy" },
+  attention: { glyph: alertIcon, box: "bg-warning-bold", ink: "warning-bold-foreground", label: "needs attention" },
+  down: { glyph: cross, box: "bg-danger-bold", ink: "bold-foreground", label: "unreachable" },
+  checking: { glyph: clock, box: "bg-neutral-bold", ink: "bold-foreground", label: "checking" },
 };
 
 /** A state as a shape in a tinted circle, so it reads without colour too. */
@@ -83,14 +84,14 @@ export const SECTION_ICON: Record<Section, IconAsset> = {
 /** A group's colour for its sections' icons: Traffic blue, Configuration violet, Agent grey. */
 export const GROUP_TILE: Record<string, { box: string; ink: Ink }> = {
   Traffic: { box: "bg-info", ink: "info-foreground" },
-  Configuration: { box: "bg-[#f3f0ff] dark:bg-[#352c63]", ink: "primary" },
+  Configuration: { box: "bg-discovery", ink: "discovery-foreground" },
   Agent: { box: "bg-secondary", ink: "muted-foreground" },
 };
 
 export function Tile(props: { section: Section; group: string }) {
   const t = GROUP_TILE[props.group] ?? GROUP_TILE.Agent;
   return (
-    <View class={`h-9 w-9 items-center justify-center rounded-xl ${t.box}`}>
+    <View class={`h-9 w-9 items-center justify-center ${t.box}`} style={{ borderRadius: SHAPE.tile }}>
       <Icon src={SECTION_ICON[props.section]} color={t.ink} size={19} />
     </View>
   );
@@ -113,13 +114,16 @@ export function FleetHero(props: { right?: JSX.Element } = {}) {
     return c.down ? T.mobile.heroDown(c.down) : c.attention ? T.mobile.heroAttention(c.attention) : c.checking ? T.mobile.heroChecking : T.mobile.heroHealthy;
   };
   const last = () => Math.max(0, ...agents().map((a) => healthOf(a.id).checkedAt ?? 0));
-  const tint = () => ({ ok: "bg-success", attention: "bg-warning", down: "bg-danger", checking: "bg-card" })[overall()];
+  const tint = () => (({ ok: "success", attention: "warning", down: "danger", checking: undefined }) as const)[overall()];
+  const fill = () => ({ ok: "bg-success", attention: "bg-warning", down: "bg-danger", checking: "bg-glass" })[overall()];
   const ink = () => ({ ok: "text-success-foreground", attention: "text-warning-foreground", down: "text-danger-foreground", checking: "text-card-foreground" })[overall()];
   return (
-    <View testID="fleet-hero" class={`flex-row items-center gap-4 ${compact() ? "rounded-3xl px-5 py-5" : "rounded-2xl px-6 py-5"} ${tint()}`}>
-      <View class="h-14 w-14 items-center justify-center rounded-full bg-card">
-        <Icon src={LOOK[overall()].glyph} color={LOOK[overall()].ink} size={30} />
-      </View>
+    <View
+      testID="fleet-hero"
+      class={`flex-row items-center gap-4 border border-glass-border ${compact() ? "px-5 py-5" : "px-6 py-5"} ${fill()}`}
+      style={glass("banner", { shape: "panel", tint: tint() })}
+    >
+      <StatusIcon condition={overall()} size={48} />
       <View class="flex-1 gap-1">
         <Text class={`text-[20px] font-bold ${ink()}`} style={{ numberOfLines: 2 }}>
           {title()}
