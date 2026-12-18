@@ -30,14 +30,14 @@ type Themed struct {
 
 // Tokens is tokens.json. Maps keep the file's order in Order fields.
 type Tokens struct {
-	Color   map[string]Themed `json:"color"`
-	Radius  map[string]int    `json:"radius"`
-	Glass   struct{ Blur, Saturate int }
-	Shadow  map[string]Themed `json:"shadow"`
-	Font    map[string]string `json:"font"`
+	Color    map[string]Themed `json:"color"`
+	Radius   map[string]int    `json:"radius"`
+	Glass    struct{ Blur, Saturate int }
+	Shadow   map[string]Themed `json:"shadow"`
+	Font     map[string]string `json:"font"`
 	Shape    map[string]string `json:"shape"`
 	Material map[string]string `json:"material"`
-	Console map[string]string `json:"console"`
+	Console  map[string]string `json:"console"`
 
 	colorOrder, consoleOrder, radiusOrder, shadowOrder, shapeOrder, materialOrder []string
 }
