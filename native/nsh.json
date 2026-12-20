@@ -2,7 +2,7 @@
   "name": "Fluid Agent",
   "id": "io.github.skpjr001.fluidagent",
   "version": "0.1.0",
-  "build": 19,
+  "build": 20,
   "icon": "assets/icon.png",
   "appearance": "system",
   "singleInstance": true,
