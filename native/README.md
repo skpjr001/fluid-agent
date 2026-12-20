@@ -30,7 +30,32 @@ nsh run .                                    # opens the app; edits reload live
 ```sh
 nsh check     # TypeScript type check
 nsh test      # headless UI tests (desktop and phone), network and storage stubbed
+e2e/run.sh    # end to end: the app against a real agent in Podman (below)
 ```
+
+### End-to-end tests
+
+`e2e/run.sh` builds the agent's image from the repository's Dockerfile with Podman, runs it with its console on a free loopback port and a generated editor token, reads the viewer token the agent wrote, and runs `e2e/agent.test.tsx` against it over the real network: adding the agent, a refused token, an unreachable agent, the menu's shortcuts, creating a proxy client and reading it back, a viewer's read-only console, and the phone layout. It removes the container afterwards (`KEEP=1` leaves it running). Without an agent (a plain `nsh test`) those tests are skipped.
+
+```sh
+e2e/run.sh                     # headless, every platform the app runs on
+TARGET=macos e2e/run.sh        # the real native app (AppKit), off screen, with screenshots in e2e/.shots
+DNS=1.1.1.1 e2e/run.sh         # when Podman's VM cannot resolve names for the image build
+```
+
+## On each platform
+
+| | macOS | Windows | Linux | iOS | Android |
+|---|---|---|---|---|---|
+| Window | hidden title bar, traffic lights in the sidebar's glass, sidebar vibrancy behind it, reopens where you left it | the same, caption buttons clear of the top bar, Mica | the same, GTK's buttons clear of the top bar | | |
+| Menus | menu bar (File, Edit, View, Agents, Window, Help) and the Dock's menu | the same shortcuts | the same shortcuts | | |
+| Tray | menu bar item with the count of agents needing attention; closing the window keeps the app there | notification-area icon; closing keeps the app there | StatusNotifierItem; closing quits | | |
+| Badge | Dock icon | taskbar | | home screen (once notifications are allowed) | |
+| Notifications | agent down, back, new dead deliveries, a newly failing health check; a press opens the agent | ✓ | ✓ | ✓ while the app runs | ✓ while the app runs |
+| Login item | Settings › Startup | ✓ | ✓ | | |
+| Tab bar | | | | UITabBar (Liquid Glass on iOS 26) | Material 3 navigation bar |
+
+Shortcuts: ⌘, Settings · ⌘N add an agent · ⌘R check all now · ⌘0 all agents · ⌘1–⌘9 the open agent's sections · ⌥⌘1–⌥⌘9 the agents in the sidebar's order · ⌘] / ⌘[ next and previous agent · ⌘E edit the agent · ⌘L live updates · ⌥⌘S the sidebar (Ctrl in place of ⌘ on Windows and Linux).
 
 | Path | What it holds |
 |---|---|
@@ -39,6 +64,7 @@ nsh test      # headless UI tests (desktop and phone), network and storage stubb
 | `src/api.ts` | the console API client (Bearer token, timeouts, SSE stream parser) |
 | `src/constants.ts` | **every text the app shows and every value it is tuned by** (poll interval, limits, timeouts, storage keys, resource templates), in one place: screens never hard-code them |
 | `src/store.ts` | saved agents, health polling, the current view |
+| `src/platform.ts` | the app in its platform: application and Dock menus, tray, badge, notifications on health changes, launching at login, the window closing to the tray |
 | `src/actions.ts` | the menu an agent offers wherever it is listed |
 | `assets/` | the logo (`logo.svg`), the app icon (`icon.png`, 1024×1024) and launch image (`splash.png`) rendered from it, and the bottom bar's icons |
 | `src/ui.tsx` | shared pieces: badges, buttons, fields, cards, modal (a bottom sheet on phones), toasts, copy / share / open helpers and the action menu |

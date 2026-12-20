@@ -31,7 +31,7 @@ const net: Record<string, unknown> = {
   [`POST ${A}/api/access/test`]: { body: { ip: "10.0.4.12", proxy: { allowed: true, rule: "10.0.0.0/8" }, admin: { allowed: false }, routes: [{ source: "webhook", id: "razorpay-payments-prod", allowed: false }] } },
 };
 for (const W of [360, 412]) test(`every screen fits a ${W}pt-wide phone`, async () => {
-  const app = await open("./App.tsx", { width: W, height: 800, platform: "android", storage: { agents: JSON.stringify([{ id: "a", name: "mumbai-1", url: A, token: "t" }]) }, network: net as never });
+  const app = await open("./App.tsx", { width: W, height: 800, platform: "android", storage: { agents: JSON.stringify([{ id: "a", name: "mumbai-1", url: A, token: "t" }]), tabBar: "app" }, network: net as never });
   const report: string[] = [];
   const scan = (where: string) => {
     for (const t of new Set(app.texts())) {

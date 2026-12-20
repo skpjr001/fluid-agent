@@ -3,7 +3,7 @@
 import { setColorScheme, signal, Storage, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 import { type Agent, api, ApiError, errText, type HealthReport, type Role, type Status } from "./api";
-import { COMPACT_WIDTH, POLL_MS, STORAGE, T } from "./constants";
+import { APP_TAB_BAR, COMPACT_WIDTH, POLL_MS, STORAGE, T } from "./constants";
 
 export { POLL_MS };
 
@@ -55,8 +55,9 @@ export interface Health {
 export function failingChecks(h: Health): string[] {
   const c = h.checks;
   if (!c) return [];
-  const out = c.listeners.filter((l) => !l.live || !l.ready).map((l) => l.name);
-  if (!c.database.ok) out.push("database");
+  // a malformed report (a proxy's error page, an odd agent) counts as no checks
+  const out = (Array.isArray(c.listeners) ? c.listeners : []).filter((l) => !l.live || !l.ready).map((l) => l.name);
+  if (c.database && !c.database.ok) out.push("database");
   return out;
 }
 
@@ -78,6 +79,13 @@ export const tab = signal(0);
 
 /** Live updates (the agents' event streams): on unless turned off, kept. */
 export const liveOn = signal(true);
+/** Phones: the system's tab bar, unless storage asks for the app's own
+ * (`APP_TAB_BAR`). Read once, at startup. */
+export const appTabBar = signal(false);
+export async function loadTabBar() {
+  appTabBar.set((await Storage.getItem(STORAGE.tabBar)) === APP_TAB_BAR);
+}
+
 export async function loadLive() {
   if ((await Storage.getItem(STORAGE.live)) === "0") liveOn.set(false);
 }

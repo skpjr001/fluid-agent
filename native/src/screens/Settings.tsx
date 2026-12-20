@@ -6,9 +6,11 @@ import logo from "../../assets/logo.svg";
 import { agentActions } from "../actions";
 import { T } from "../constants";
 import { agents, appearance, editing, healthOf, setAppearance } from "../store";
-import { Actions, Btn, Card, Dot, Empty, PageHeader, Segmented } from "../ui";
+import { canLaunchAtLogin, launchAtLogin, notifyOn, readLaunchAtLogin, setLaunchAtLogin, setNotify } from "../platform";
+import { Actions, Btn, Card, Dot, Empty, flash, PageHeader, Segmented, Toggle } from "../ui";
 
 export function Settings() {
+  void readLaunchAtLogin(); // the user may have changed it in the system's settings
   return (
     <View testID="settings-screen" class="max-w-[760px] gap-4">
       <PageHeader title={T.settings.title} subtitle={T.settings.subtitle} />
@@ -24,6 +26,22 @@ export function Settings() {
         />
         <Text class="text-xs text-muted-foreground">{T.settings.appearanceHelp}</Text>
       </Card>
+      <Card title={T.platform.notifications}>
+        <Toggle label={T.platform.notify} checked={notifyOn()} onChange={(on) => void setNotify(on).then((why) => why && flash(why, "warn"))} testID="settings-notify" />
+        <Text class="text-xs text-muted-foreground">{T.platform.notifyHelp}</Text>
+      </Card>
+      <If when={canLaunchAtLogin}>
+        <Card title={T.platform.startup}>
+          <Toggle
+            label={T.platform.launchAtLogin}
+            checked={launchAtLogin() ?? false}
+            disabled={launchAtLogin() === null}
+            onChange={(on) => void setLaunchAtLogin(on).then((why) => why && flash(why, "bad"))}
+            testID="settings-login"
+          />
+          <Text class="text-xs text-muted-foreground">{T.platform.launchAtLoginHelp}</Text>
+        </Card>
+      </If>
       <Card title={T.settings.agents} right={<Btn label={T.settings.addAgent} small variant="primary" onPress={() => editing.set({ mode: "add" })} testID="settings-add" />}>
         <If when={agents().length > 0} else={<Empty text={T.settings.noAgents} />}>
           <View class="gap-px overflow-hidden rounded border border-border bg-border">

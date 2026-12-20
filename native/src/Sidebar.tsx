@@ -3,6 +3,7 @@
 // to an icon rail; each agent's sections and each section group fold too.
 // What is folded is kept in storage.
 import { appInfo, Image, type JSX, Scroll, Text, View } from "nsh";
+import { titleBar } from "nsh/desktop";
 import logo from "../assets/logo.svg";
 import chevron from "../assets/icons/chevron.svg";
 import chevronDown from "../assets/icons/chevron-down.svg";
@@ -34,6 +35,17 @@ const openAgent = (a: Agent, s: Section = "overview") => {
 const problems = () => agents().filter((a) => condition(a) === "down" || condition(a) === "attention").length;
 const shown = (a: Agent) => sidebar().open.includes(a.id);
 
+/** Room for the window's controls where they sit at the top left (macOS's
+ * traffic lights, a GTK layout with its buttons on the left): the hidden
+ * title bar's height, less the sidebar's inset. It drags the window. */
+function ControlsSpace() {
+  return (
+    <If when={titleBar().left > 0}>
+      <View testID="window-controls-space" desktop={{ windowDrag: true }} style={{ height: Math.max(0, titleBar().height - 10), alignSelf: "stretch" }} />
+    </If>
+  );
+}
+
 export function Sidebar() {
   return (
     <If when={sidebar().collapsed} else={<FullSidebar />}>
@@ -46,7 +58,8 @@ function FullSidebar() {
   return (
     <View testID="sidebar" class="py-2.5 pl-2.5">
     <View testID="sidebar-panel" class={`w-[256px] flex-1 overflow-hidden ${GLASS}`} style={glass("panel")}>
-      <View class="flex-row items-center gap-2.5 px-4 pb-3 pt-4">
+      <ControlsSpace />
+      <View desktop={{ windowDrag: true }} class={`flex-row items-center gap-2.5 px-4 pb-3 ${titleBar().left > 0 ? "pt-1" : "pt-4"}`}>
         <Image src={logo} accessibilityLabel="" style={{ width: 26, height: 26 }} />
         <Text class="flex-1 text-base font-semibold text-foreground">{T.app.name}</Text>
         <IconButton src={sidebarIcon} label={T.nav.collapse} onPress={() => setSidebar({ collapsed: true })} testID="sidebar-toggle" />
@@ -216,7 +229,8 @@ function Rail() {
   return (
     <View testID="sidebar" class="py-2.5 pl-2.5">
     <View testID="sidebar-panel" class={`w-[56px] flex-1 items-center overflow-hidden ${GLASS}`} style={glass("panel")}>
-      <View class="items-center gap-2 pb-2 pt-4">
+      <ControlsSpace />
+      <View desktop={{ windowDrag: true }} class={`items-center gap-2 pb-2 ${titleBar().left > 0 ? "pt-1" : "pt-4"}`}>
         <Image src={logo} accessibilityLabel="" style={{ width: 26, height: 26 }} />
         <IconButton src={sidebarIcon} label={T.nav.expand} onPress={() => setSidebar({ collapsed: false })} testID="sidebar-toggle" />
       </View>
@@ -266,7 +280,9 @@ export function TopBar() {
     return { icon: SECTION_ICON[v.section], label: s?.label ?? v.section, agent: agents().find((a) => a.id === v.id) };
   };
   return (
-    <View class="px-7 pt-2.5">
+    // drags the window as its title bar would; clear of the window's controls
+    // where they sit at the top right (Windows' caption buttons, GTK's)
+    <View desktop={{ windowDrag: true }} class="pl-7 pt-2.5" style={{ paddingRight: 28 + titleBar().right }}>
     <View testID="top-bar" class={`h-11 flex-row items-center gap-2 px-4 ${GLASS}`} style={glass("bar", { shape: "control" })}>
       <If when={crumb().agent}>
         <View role="button" testID="crumb-agent" onPress={() => openAgent(crumb().agent!)} class="flex-row items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent">

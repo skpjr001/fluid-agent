@@ -3,7 +3,7 @@
 // sections → a section. Every page pulls to refresh.
 import { appInfo, Image, platform, safeArea, Scroll, signal, Text, token, View, type JSX } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
-import { Haptics } from "nsh/mobile";
+import { Haptics, Icon as TabIcon, TabBar } from "nsh/mobile";
 import logo from "../assets/logo.svg";
 import tabActivity from "../assets/tab-activity.svg";
 import tabAgents from "../assets/tab-agents.svg";
@@ -14,7 +14,7 @@ import icOpen from "../assets/icons/open.svg";
 import icShare from "../assets/icons/share.svg";
 import plus from "../assets/icons/plus.svg";
 import { type Agent, api, type LogRow } from "./api";
-import { ACTIVITY_MAX, ACTIVITY_PER_AGENT, ACTIVITY_SINCE, T } from "./constants";
+import { ACTIVITY_MAX, ACTIVITY_PER_AGENT, ACTIVITY_SINCE, T, TAB_ICON } from "./constants";
 import { loader, reloadAll } from "./load";
 import { Access } from "./screens/Access";
 import { LogPanel, Logs } from "./screens/Logs";
@@ -25,12 +25,14 @@ import { System } from "./screens/System";
 import { Deliveries, Events } from "./screens/Traffic";
 import { checkLines } from "./screens/HealthChecks";
 import { byCondition, type Condition, condition, FleetHero, hostOf, Icon, LOOK, StatusIcon, Tile } from "./visual";
-import { agentById, agents, appearance, check, checkAll, editing, failingChecks, go, healthOf, nav, type Preset, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
+import { agentById, agents, appearance, appTabBar, check, checkAll, editing, failingChecks, go, healthOf, nav, type Preset, type Route, type Section, SECTIONS, setAppearance, tab } from "./store";
 import { agentActions } from "./actions";
 import { GLASS, glass, pageBackground, SHAPE } from "./design";
 import { toneText } from "./ui";
 import { Actions, Badge, Btn, copy, Dot, ErrorBox, fmtAgo, fmtTime, fmtUptime, openLink, Segmented, share, canShare, refreshShare, type Tone } from "./ui";
 import { rowActions } from "./screens/Logs";
+import { notifyOn, setNotify } from "./platform";
+import { flash, Toggle } from "./ui";
 
 /** The root pages' header title: the logo and the app's name. */
 function BrandTitle() {
@@ -610,6 +612,9 @@ function SettingsPage() {
             />
           </View>
         </View>
+        <Group title={T.platform.notifications} footer={T.platform.notifyHelp}>
+          <Toggle label={T.platform.notify} checked={notifyOn()} onChange={(on) => void setNotify(on).then((why) => why && flash(why, "warn"))} testID="settings-notify" />
+        </Group>
         <Group title={T.mobile.agentsGroup} footer={T.mobile.agentsFooter}>
           {agents().map((a) => (
             <Actions title={a.name} actions={agentActions(a)}>
@@ -643,8 +648,9 @@ const settingsNav = createNavStack<"settings">(["settings"]);
 
 type TabItem = { key: string; title: string; icon: typeof tabAgents; badge?: string };
 
-/** The bottom navigation bar: an icon in a pill that fills when selected,
- * its label under it, a badge; clear of the gesture bar. */
+/** The app's own tab bar, for a narrow desktop window (the desktops have no
+ * system tab bar): an icon in a pill that fills when selected, its label
+ * under it, a badge. */
 function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: number) => void }) {
   return (
     <View class="bg-muted px-4 pt-1.5" style={{ paddingBottom: Math.max(safeArea().bottom, 10) }}>
@@ -679,8 +685,40 @@ function BottomBar(props: { items: TabItem[]; selected: number; onSelect: (i: nu
   );
 }
 
-/** Three tabs, each its own stack (kept while another shows),  over the bottom bar. */
+/** The system's tab bar (iOS's UITabBar, Liquid Glass on iOS 26; Android's
+ * Material 3 navigation bar) with the same tabs, badge and testIDs. */
+function SystemTabBar(props: { items: TabItem[]; selected: number; onSelect: (i: number) => void }) {
+  return (
+    <TabBar
+      testID="tab-bar"
+      class="bg-muted"
+      items={props.items.map((it) => ({
+        title: it.title,
+        icon: TabIcon(TAB_ICON[it.key as keyof typeof TAB_ICON]),
+        badge: it.badge ?? null,
+      }))}
+      selectedIndex={props.selected}
+      onChange={(e) => props.onSelect(e.index)}
+    />
+  );
+}
+
+/** Phones have the system's tab bar; a narrow desktop window, which has
+ * none, the app's own glass bar. */
+const systemTabs = () => (platform.os === "ios" || platform.os === "android") && !appTabBar();
+
+/** Three tabs, each its own stack (kept while another shows), over the tab bar. */
 export function MobileApp() {
+  const tabItems = (): TabItem[] => [
+    { key: "agents", title: T.mobile.tabs.agents, icon: tabAgents },
+    { key: "activity", title: T.mobile.tabs.activity, icon: tabActivity, badge: count() ? String(count()) : undefined },
+    { key: "settings", title: T.mobile.tabs.settings, icon: tabSettings },
+  ];
+  const selectTab = (i: number) => {
+    // The tab shown again: back to its first page, as the platforms do.
+    if (i === tab()) [nav, activityNav, settingsNav][i].popToRoot();
+    tab.set(i);
+  };
   const pane = (i: number) => ({ flex: 1, display: tab() === i ? ("flex" as const) : ("none" as const) });
   const count = () => problems().length;
   return (
@@ -704,20 +742,7 @@ export function MobileApp() {
           {() => <SettingsPage />}
         </NavStack>
       </View>
-      <BottomBar
-        selected={tab()}
-        onSelect={(i) => {
-          // The tab shown again: back to its first page, as the platforms do.
-          if (i === tab()) [nav, activityNav, settingsNav][i].popToRoot();
-          else if (platform.os === "ios" || platform.os === "android") Haptics.selection();
-          tab.set(i);
-        }}
-        items={[
-          { key: "agents", title: T.mobile.tabs.agents, icon: tabAgents },
-          { key: "activity", title: T.mobile.tabs.activity, icon: tabActivity, badge: count() ? String(count()) : undefined },
-          { key: "settings", title: T.mobile.tabs.settings, icon: tabSettings },
-        ]}
-      />
+      {systemTabs() ? <SystemTabBar selected={tab()} onSelect={selectTab} items={tabItems()} /> : <BottomBar selected={tab()} onSelect={selectTab} items={tabItems()} />}
     </View>
   );
 }

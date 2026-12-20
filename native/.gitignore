@@ -1,2 +1,5 @@
 .nsh/
 target/
+
+# end-to-end screenshots (e2e/run.sh with TARGET)
+e2e/.shots/

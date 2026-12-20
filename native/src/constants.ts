@@ -50,7 +50,11 @@ export const TIME_PRESETS: [value: string, label: string][] = [
 export const DEFAULT_PROXY_PORT = "8080";
 
 /** Keys in the app's storage. */
-export const STORAGE = { agents: "agents", appearance: "appearance", sidebar: "sidebar", live: "live" } as const;
+export const STORAGE = { agents: "agents", appearance: "appearance", sidebar: "sidebar", live: "live", notify: "notify", tabBar: "tabBar" } as const;
+/** `STORAGE.tabBar` set to this gives a phone the app's own glass tab bar in
+ * place of the system's: what headless tests drive, since the system's bar
+ * is drawn by the platform and has no views a test can press. */
+export const APP_TAB_BAR = "app";
 
 /** The status dot's colours (the admin console's green and yellow). */
 export const DOT_CLASS = {
@@ -64,6 +68,81 @@ export const DOT_CLASS = {
 export const LOG_KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
 /** Summary keys left out of the overview's traffic (not traffic). */
 export const NOT_TRAFFIC = ["deploy", "system", "config"];
+
+// ---------------------------------------------------------------- platform
+
+/** The hidden title bar's height on the desktops: the window's controls
+ * (macOS's traffic lights, Windows' caption buttons, GTK's buttons) are
+ * centred in it, over the sidebar's top and level with the top bar. */
+export const TITLE_BAR_HEIGHT = 52;
+/** The system material behind the window (macOS's sidebar vibrancy,
+ * Windows 11's Mica Alt): the sidebar's glass floats on it. */
+export const WINDOW_BACKDROP = "sidebar" as const;
+/** The desktop window's size when it first opens, and the least it takes. */
+export const WINDOW_SIZE = { width: 1280, height: 820 };
+export const WINDOW_MIN_SIZE = { width: 960, height: 600 };
+
+/** Keyboard shortcuts of the application menu (`mod` is ⌘ on macOS, Ctrl
+ * elsewhere). Sections take mod+1 … mod+9 in the sidebar's order, and
+ * agents mod+alt+1 … mod+alt+9 in the sidebar's order (not shift: on macOS
+ * ⇧⌘1 types "!", which AppKit's menus never match to 1). */
+export const SHORTCUT = {
+  settings: "mod+,",
+  addAgent: "mod+n",
+  refresh: "mod+r",
+  fleet: "mod+0",
+  live: "mod+l",
+  sidebar: "mod+alt+s",
+  editAgent: "mod+e",
+  nextAgent: "mod+]",
+  previousAgent: "mod+[",
+  section: (i: number) => `mod+${i + 1}`,
+  agent: (i: number) => `mod+alt+${i + 1}`,
+} as const;
+/** How many sections and agents get a numbered shortcut. */
+export const NUMBERED_SHORTCUTS = 9;
+
+/** The app's home page and docs (Help menu). */
+export const LINKS = { repo: "https://github.com/skpjr001/fluid-agent", docs: "https://github.com/skpjr001/fluid-agent#readme" } as const;
+
+/** Notification ids: `<kind>:<agent id>`, so a press opens the agent's
+ * section for it (`kind` → section). */
+export const NOTIFY_SECTION = { down: "system", up: "overview", dead: "deliveries", checks: "system" } as const;
+export type NotifyKind = keyof typeof NOTIFY_SECTION;
+
+/** The phone tab bar's icons: SF Symbols on iOS, these SVGs on Android
+ * (the bar tints them). */
+export const TAB_ICON = {
+  agents: {
+    symbol: "server.rack",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>',
+  },
+  activity: {
+    symbol: "waveform.path.ecg",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+  },
+  settings: {
+    symbol: "gearshape",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  },
+} as const;
+
+/** macOS menu icons (SF Symbols) of the application, Dock and tray menus. */
+export const MENU_SYMBOL = {
+  settings: "gearshape",
+  add: "plus",
+  refresh: "arrow.clockwise",
+  fleet: "square.grid.2x2",
+  sidebar: "sidebar.left",
+  edit: "pencil",
+  open: "macwindow",
+  help: "book",
+  repo: "chevron.left.forwardslash.chevron.right",
+  up: "checkmark.circle",
+  attention: "exclamationmark.triangle",
+  down: "xmark.octagon",
+  checking: "clock",
+} as const;
 
 /** iOS menu icons (SF Symbols). */
 export const ICON = { copy: "doc.on.doc", json: "curlybraces", open: "safari", share: "square.and.arrow.up" } as const;
@@ -828,6 +907,63 @@ export const T = {
     securityText:
       "Each agent's admin token is kept in this app's storage file on this computer (storage.json in its data directory), readable by your user account. Prefer viewer tokens where you only watch, and rotate a token in the agent's admin.json if this computer is lost.",
     about: "About",
+  },
+
+  menu: {
+    settings: "Settings…",
+    file: "File",
+    addAgent: "Add Agent…",
+    refresh: "Check All Agents Now",
+    edit: "Edit",
+    view: "View",
+    fleet: "All Agents",
+    sections: "Sections",
+    toggleSidebar: "Toggle Sidebar",
+    live: "Live Updates",
+    appearance: "Appearance",
+    agents: "Agents",
+    editAgent: "Edit Agent…",
+    nextAgent: "Next Agent",
+    previousAgent: "Previous Agent",
+    noAgents: "No agents yet",
+    window: "Window",
+    showWindow: (app: string) => `Show ${app}`,
+    help: "Help",
+    docs: "Fluid Agent Documentation",
+    repo: "Fluid Agent on GitHub",
+    quit: "Quit",
+    agentLine: (name: string, state: string) => `${name} — ${state}`,
+  },
+
+  tray: {
+    tooltip: (summary: string) => `Fluid Agent: ${summary}`,
+    healthy: "All agents healthy",
+    none: "No agents",
+    attention: (n: number) => (n === 1 ? "1 agent needs attention" : `${n} agents need attention`),
+    open: "Open Fluid Agent",
+  },
+
+  notify: {
+    down: (name: string) => `${name} is unreachable`,
+    downBody: (err: string) => err || "The agent stopped answering its console API.",
+    up: (name: string) => `${name} is back`,
+    upBody: "The agent is answering again.",
+    dead: (n: number, name: string) => `${plural(n, "new dead delivery", "new dead deliveries")} on ${name}`,
+    deadBody: "Out of retries: retry them from Deliveries.",
+    checks: (name: string) => `Health check failing on ${name}`,
+    checksBody: (names: string) => `Not answering: ${names}`,
+  },
+
+  platform: {
+    notifications: "Notifications",
+    notify: "Notify me about my agents",
+    notifyHelp: "A notification when an agent becomes unreachable or comes back, gets new dead deliveries, or starts failing a health check, while the app runs. The app's icon shows how many agents need attention.",
+    notifyDenied: "Notifications are turned off for Fluid Agent in the system's settings.",
+    notifyUnavailable: "This system or build cannot show notifications.",
+    startup: "Startup",
+    launchAtLogin: "Open Fluid Agent when I log in",
+    launchAtLoginHelp: "Starts the app in the background when you log in, so it keeps watching your agents.",
+    launchAtLoginFailed: (msg: string) => `Could not change the login item: ${msg}`,
   },
 
   mobile: {

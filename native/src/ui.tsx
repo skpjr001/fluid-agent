@@ -1,7 +1,7 @@
 // Shared building blocks, drawn with the app's theme tokens (nsh.json "theme")
 // so they follow light and dark appearance.
 import { cleanup, Clipboard, Image, openUrl, platform, safeArea, Scroll, signal, Text, token, type JSX, View, windowSize } from "nsh";
-import { AlertDialog, ContextMenu, Dialog, Input, MenuItem, MenuSeparator, Select, Sheet } from "nsh/base";
+import { AlertDialog, ContextMenu, Dialog, Input, MenuItem, MenuSeparator, Select, Sheet, Switch } from "nsh/base";
 import copyIcon from "../assets/copy.svg";
 import { Haptics } from "nsh/mobile";
 import { compact } from "./store";
@@ -172,6 +172,8 @@ export const toneBox: Record<Tone, string> = {
   new: "bg-discovery border-transparent",
   muted: "bg-secondary border-transparent",
 };
+/** A tone's glass tint: the theme token clear glass takes on (toasts). */
+export const TOAST_TINT = { ok: "success", warn: "warning", bad: "danger", info: "info", new: "discovery", muted: "secondary" } as const satisfies Record<Tone, string>;
 /** A tone's text colour (the subtle surface's foreground). */
 export const toneText: Record<Tone, string> = {
   ok: "text-success-foreground",
@@ -677,11 +679,33 @@ export function Toaster() {
   return (
     <If when={toast()}>
       <View class={compact() ? "absolute left-4 right-4" : "absolute bottom-4 right-4 max-w-[420px]"} style={compact() ? { bottom: safeArea().bottom + 16 } : undefined}>
-        <View class={`border px-3 py-2 shadow-lg ${compact() ? "rounded-xl py-3" : "rounded"} ${toneBox[toast()?.tone ?? "info"]}`}>
+        <View
+          testID="toast"
+          class={`px-3.5 py-2.5 ${compact() ? "py-3" : ""} ${GLASS}`}
+          style={glass("overlay", { tint: TOAST_TINT[toast()?.tone ?? "info"] })}
+        >
           <Text class={`text-sm ${toneText[toast()?.tone ?? "info"]}`}>{toast()?.text ?? ""}</Text>
         </View>
       </View>
     </If>
+  );
+}
+
+/** An on/off setting: its label and the system-styled switch after it. */
+export function Toggle(props: { label: string; checked: boolean; onChange: (on: boolean) => void; testID?: string; disabled?: boolean }) {
+  return (
+    <Switch
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.label}
+      onChange={({ checked }) => props.onChange(checked)}
+      class={`w-full flex-row items-center gap-3 ${compact() ? "min-h-[52px] px-4" : ""}`}
+      trackClass="h-6 w-10 rounded-full bg-border-strong checked:bg-primary"
+      thumbClass="m-0.5 h-5 w-5 rounded-full bg-background checked:translate-x-4"
+    >
+      <Text class={`flex-1 ${compact() ? "text-[16px] text-card-foreground" : "text-sm text-foreground"}`}>{props.label}</Text>
+    </Switch>
   );
 }
 

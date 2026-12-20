@@ -73,7 +73,7 @@ function AgentCard(props: { agent: Agent }) {
       testID={`agent-card-${a.name}`}
       onPress={() => go({ kind: "agent", id: a.id, section: "overview" })}
       class={`w-[340px] gap-3.5 p-5 hover:border-ring ${GLASS}`}
-      style={glass("card")}
+      style={glass("control", { shape: "card", elevation: "floating" })}
     >
       <View class="flex-row items-center gap-3">
         <StatusIcon condition={condition(a)} size={38} />

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 1024 1024">
+  <!-- The menu bar icon: the logo's flowing "f" and dot without its tile. A template on macOS (only its shape counts). -->
+  <g transform="translate(-130 -8)" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M292 752 C 420 720 484 624 516 496 S 596 288 660 288" stroke-width="120"/>
+    <path d="M300 512 H 600" stroke-width="112"/>
+    <circle cx="814" cy="288" r="74" fill="#000000" stroke="none"/>
+  </g>
+</svg>

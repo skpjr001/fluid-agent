@@ -23,7 +23,7 @@ export const GLASS = "bg-glass border border-glass-border";
  * its shape and elevation, and a tint (a theme token) for prominent and
  * semantic glass. */
 export function glass(surface: Surface, opts: { shape?: Shape; elevation?: Elevation | "none"; tint?: Parameters<typeof token>[0] } = {}) {
-  const e = opts.elevation ?? (surface === "control" || surface === "prominent" ? "raised" : "floating");
+  const e = opts.elevation ?? (surface === "control" || surface === "prominent" ? "raised" : surface === "overlay" ? "overlay" : "floating");
   return {
     glassEffect: MATERIAL[surface],
     backdropFilter: GLASS_BACKDROP,
@@ -40,6 +40,7 @@ const defaultShape: Record<Surface, Shape> = {
   control: "control",
   prominent: "control",
   banner: "card",
+  overlay: "card",
 };
 
 /** The page behind the glass: Atlassian's sunken neutral, washed with blue at

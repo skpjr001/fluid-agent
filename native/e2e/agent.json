@@ -1,0 +1,10 @@
+{
+  "$comment": "Written by e2e/run.sh while it runs (the agent it started in Podman), and restored to this after: with no url the end-to-end tests are skipped, so `nsh test .` passes without an agent.",
+  "url": "",
+  "editor": "",
+  "viewer": "",
+  "version": "",
+  "closed": "",
+  "target": "",
+  "shots": ""
+}

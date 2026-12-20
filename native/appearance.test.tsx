@@ -36,7 +36,7 @@ test("a phone follows the system's appearance", async () => {
 });
 
 test("Settings overrides the system's appearance, and it is remembered", async () => {
-  const app = await open("./App.tsx", { width: 412, height: 915, platform: "android", colorScheme: "light", storage, network });
+  const app = await open("./App.tsx", { width: 412, height: 915, platform: "android", colorScheme: "light", storage: { ...storage, tabBar: "app" }, network });
   await app.waitFor("v0.6.2 · up 1h 0m");
   await app.press("tab-settings");
   await app.press("Dark");

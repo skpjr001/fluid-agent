@@ -29,6 +29,7 @@ export const MATERIAL = {
   control: "regular interactive",
   prominent: "regular interactive",
   banner: "regular",
+  overlay: "clear",
 } as const;
 
 /** The glass material's fallback (where the system has no Liquid Glass): a backdrop blur. */

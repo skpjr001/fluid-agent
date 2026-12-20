@@ -49,7 +49,7 @@ test("a failing listener shows on the desktop fleet and Status", async () => {
 });
 
 test("on a phone a failing check is a problem, on the agent page and in Activity", async () => {
-  const app = await open("./App.tsx", { width: 390, height: 844, platform: "android", storage, network: net({ body: proxyDown }) as never });
+  const app = await open("./App.tsx", { width: 390, height: 844, platform: "android", storage: { ...storage, tabBar: "app" }, network: net({ body: proxyDown }) as never });
   await app.waitFor("1 agent needs attention");
   expect(app.texts()).toContain("1 CHECK FAILING");
   await app.press("nav-agent-alpha");

@@ -21,6 +21,8 @@
       ]
     },
     "clipboard": true,
+    "notifications": true,
+    "application": true,
     "openUrl": {
       "schemes": [
         "http",

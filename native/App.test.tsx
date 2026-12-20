@@ -288,10 +288,11 @@ test("on a phone the tab bar has Activity across agents and Settings", async () 
     width: 412,
     height: 915,
     platform: "android",
-    storage: saved([
+    // the app's own tab bar: the system's has no views a test can press
+    storage: { ...saved([
       { id: "a", name: "mumbai-1", url: A, token: "ta" },
       { id: "b", name: "delhi-1", url: B, token: "tb" },
-    ]),
+    ]), tabBar: "app" },
     network: {
       ...agentA,
       [`GET ${A}/api/logs?*`]: { body: { items: [warn(1, "2026-12-14T10:00:00Z", "older relay failure")], total: 1, limit: 30, offset: 0 } },

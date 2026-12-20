@@ -36,7 +36,7 @@ const network = {
   [`GET ${C}/api/status`]: { body: status({ deliveries: { pending: 0, inflight: 0, delivered: 1, failed: 0, dead: 3 } }) },
   [`GET ${C}/api/logs*`]: { body: { items: [], total: 0, limit: 30, offset: 0 } },
 };
-const phone = () => open("./App.tsx", { width: 390, height: 844, platform: "ios", storage: { agents: JSON.stringify(agents) }, network: network as never });
+const phone = () => open("./App.tsx", { width: 390, height: 844, platform: "ios", storage: { agents: JSON.stringify(agents), tabBar: "app" }, network: network as never });
 
 test("the fleet leads with what is wrong, and lists problems first", async () => {
   const app = await phone();
