@@ -75,6 +75,16 @@ export const NOT_TRAFFIC = ["deploy", "system", "config"];
  * (macOS's traffic lights, Windows' caption buttons, GTK's buttons) are
  * centred in it, over the sidebar's top and level with the top bar. */
 export const TITLE_BAR_HEIGHT = 52;
+/** Where macOS's traffic lights go, from the window's top left corner:
+ * inside the sidebar's glass panel (which starts SIDEBAR_INSET in), clear
+ * of its rounded corner, rather than on its edge. Windows' caption buttons
+ * and GTK's keep the platform's place. */
+export const MAC_CONTROLS_OFFSET = { x: 26, y: 24 };
+/** The sidebar panel's distance from the window's edges. */
+export const SIDEBAR_INSET = 10;
+/** The folded sidebar's width; on macOS it widens to hold the traffic
+ * lights. */
+export const RAIL_WIDTH = 56;
 /** The system material behind the window (macOS's sidebar vibrancy,
  * Windows 11's Mica Alt): the sidebar's glass floats on it. */
 export const WINDOW_BACKDROP = "sidebar" as const;

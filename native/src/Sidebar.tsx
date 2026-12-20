@@ -13,7 +13,7 @@ import pencil from "../assets/icons/pencil.svg";
 import plus from "../assets/icons/plus.svg";
 import sidebarIcon from "../assets/icons/sidebar.svg";
 import type { Agent } from "./api";
-import { T } from "./constants";
+import { RAIL_WIDTH, SIDEBAR_INSET, T } from "./constants";
 import { agents, editing, failingChecks, go, healthOf, SECTIONS, type Section, setSidebar, sidebar, toggleAgentOpen, toggleGroup, view } from "./store";
 import { Badge } from "./ui";
 import { GLASS, glass } from "./design";
@@ -41,7 +41,7 @@ const shown = (a: Agent) => sidebar().open.includes(a.id);
 function ControlsSpace() {
   return (
     <If when={titleBar().left > 0}>
-      <View testID="window-controls-space" desktop={{ windowDrag: true }} style={{ height: Math.max(0, titleBar().height - 10), alignSelf: "stretch" }} />
+      <View testID="window-controls-space" desktop={{ windowDrag: true }} style={{ height: Math.max(0, titleBar().height - SIDEBAR_INSET), alignSelf: "stretch" }} />
     </If>
   );
 }
@@ -224,11 +224,16 @@ function IconButton(props: { src: IconAsset; label: string; onPress: () => void;
   );
 }
 
+/** The rail's width: wide enough for the window's controls where they sit
+ * at its top (`titleBar().left` is the width they take from the window's
+ * edge, the system's margin after them included). */
+const railWidth = () => Math.max(RAIL_WIDTH, titleBar().left - SIDEBAR_INSET);
+
 /** The folded sidebar: icons only, each with its name for screen readers. */
 function Rail() {
   return (
     <View testID="sidebar" class="py-2.5 pl-2.5">
-    <View testID="sidebar-panel" class={`w-[56px] flex-1 items-center overflow-hidden ${GLASS}`} style={glass("panel")}>
+    <View testID="sidebar-panel" class={`flex-1 items-center overflow-hidden ${GLASS}`} style={{ ...glass("panel"), width: railWidth() }}>
       <ControlsSpace />
       <View desktop={{ windowDrag: true }} class={`items-center gap-2 pb-2 ${titleBar().left > 0 ? "pt-1" : "pt-4"}`}>
         <Image src={logo} accessibilityLabel="" style={{ width: 26, height: 26 }} />

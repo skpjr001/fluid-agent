@@ -135,6 +135,11 @@ nativeOnly("the native window: glass sidebar on the system backdrop, light and d
   });
   await app.waitUntil(() => shows(app, agent.version) && shows(app, "Unreachable"), WAIT);
   await app.screenshot(`${agent.shots}/fleet-light.png`);
+  await app.press("sidebar-toggle"); // the folded rail holds the traffic lights too
+  await app.wait(300);
+  await app.screenshot(`${agent.shots}/rail-light.png`);
+  await app.press("sidebar-toggle");
+  await app.wait(300);
   await app.setColorScheme("dark");
   await app.wait(300);
   await app.screenshot(`${agent.shots}/fleet-dark.png`);

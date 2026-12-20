@@ -1,9 +1,9 @@
 // Fluid Agent: one app for many fluid-agents. On a desktop the sidebar
 // (src/Sidebar.tsx) lists the agents and the open one's sections; on a
 // phone the mobile layout (src/mobile.tsx) shows the same screens.
-import { mount, safeArea, Scroll, Text, untracked, View } from "nsh";
+import { mount, platform, safeArea, Scroll, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
-import { T, TITLE_BAR_HEIGHT, WINDOW_BACKDROP, WINDOW_MIN_SIZE, WINDOW_SIZE } from "./src/constants";
+import { MAC_CONTROLS_OFFSET, T, TITLE_BAR_HEIGHT, WINDOW_BACKDROP, WINDOW_MIN_SIZE, WINDOW_SIZE } from "./src/constants";
 import { AgentForm } from "./src/screens/AgentForm";
 import { Access } from "./src/screens/Access";
 import { Fleet } from "./src/screens/Fleet";
@@ -112,7 +112,7 @@ mount(() => {
       defaultSize={WINDOW_SIZE}
       minSize={WINDOW_MIN_SIZE}
       restoreBounds
-      titleBar={{ style: "hidden", height: TITLE_BAR_HEIGHT }}
+      titleBar={{ style: "hidden", height: TITLE_BAR_HEIGHT, controlsOffset: platform.os === "macos" ? MAC_CONTROLS_OFFSET : null }}
       backdrop={WINDOW_BACKDROP}
       open={mainOpen()}
       onOpenChange={(e) => mainOpen.set(e.open)}
