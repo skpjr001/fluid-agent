@@ -298,6 +298,16 @@ async function text(agent: Agent, path: string): Promise<string> {
   return body;
 }
 
+/** `?dry_run`: the agent runs every check a save runs and writes nothing. */
+const dry = (check?: boolean) => (check ? "?dry_run" : "");
+
+/** GET /api/config: config.json after FLUID_* overrides, and each dynamic file as loaded. */
+export interface ConfigView {
+  static: { path?: string; from_env: string[]; config: Record<string, unknown> };
+  dynamic: { dir: string; loaded_at: string; files: Record<string, unknown> };
+  errors: Record<string, string>;
+}
+
 export const api = {
   whoami: (a: Agent) => call<WhoAmI>(a, "GET", "/api/whoami"),
   status: (a: Agent) => call<Status>(a, "GET", "/api/status"),
@@ -329,14 +339,14 @@ export const api = {
 
   list: (a: Agent, kind: ResourceKind, q: ListQuery = {}) => api.page<Record<string, unknown>>(a, kind, q),
   get: (a: Agent, kind: ResourceKind, id: string) => call<Record<string, unknown>>(a, "GET", `/api/${kind}/${encodeURIComponent(id)}`),
-  create: (a: Agent, kind: ResourceKind, obj: unknown) => call<Record<string, unknown>>(a, "POST", `/api/${kind}`, obj),
-  update: (a: Agent, kind: ResourceKind, id: string, obj: unknown) =>
-    call<Record<string, unknown>>(a, "PUT", `/api/${kind}/${encodeURIComponent(id)}`, obj),
+  create: (a: Agent, kind: ResourceKind, obj: unknown, check?: boolean) => call<Record<string, unknown>>(a, "POST", `/api/${kind}` + dry(check), obj),
+  update: (a: Agent, kind: ResourceKind, id: string, obj: unknown, check?: boolean) =>
+    call<Record<string, unknown>>(a, "PUT", `/api/${kind}/${encodeURIComponent(id)}` + dry(check), obj),
   remove: (a: Agent, kind: ResourceKind, id: string) => call<void>(a, "DELETE", `/api/${kind}/${encodeURIComponent(id)}`),
 
   proxy: (a: Agent) => call<ProxyRules>(a, "GET", "/api/proxy"),
   clients: (a: Agent, q: ListQuery = {}) => api.page<ProxyClient>(a, "clients", q),
-  putProxy: (a: Agent, r: ProxyRules) => call<ProxyRules>(a, "PUT", "/api/proxy", r),
+  putProxy: (a: Agent, r: ProxyRules, check?: boolean) => call<ProxyRules>(a, "PUT", "/api/proxy" + dry(check), r),
   addClient: (a: Agent, name: string) => call<ProxyClient>(a, "POST", "/api/proxy/clients", { name }),
   setClientDisabled: (a: Agent, name: string, disabled: boolean) =>
     call<ProxyClient>(a, "PATCH", `/api/proxy/clients/${encodeURIComponent(name)}`, { disabled }),
@@ -350,7 +360,10 @@ export const api = {
   },
   access: (a: Agent) => call<AccessView>(a, "GET", "/api/access"),
   routes: (a: Agent, q: ListQuery = {}) => api.page<RouteAccess>(a, "routes", q),
-  putAccess: (a: Agent, proxy: string[]) => call<AccessView>(a, "PUT", "/api/access", { proxy }),
+  putAccess: (a: Agent, proxy: string[], check?: boolean) => call<AccessView>(a, "PUT", "/api/access" + dry(check), { proxy }),
+
+  /** Every config the agent runs with, secrets masked (read-only). */
+  config: (a: Agent) => call<ConfigView>(a, "GET", "/api/config"),
   testAccess: (a: Agent, ip: string) => call<AccessTest>(a, "POST", "/api/access/test", { ip }),
 };
 

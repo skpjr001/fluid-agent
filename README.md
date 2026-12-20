@@ -136,6 +136,8 @@ dynamic/
 * A file that fails validation is reported (`fluid-agent check`, the Status page, `fluid_config_errors` metric) and **the previous good version keeps running**.
 * `admin.json` is never writable over the API, so a viewer token can never become an editor token. `PROXY_ADMIN_TOKEN` adds one extra editor token (`name: env`).
 * Rotate any token by editing the file — no restart.
+* `GET /api/config` (viewer or editor) returns the whole configuration as one read-only JSON document: `config.json` after `FLUID_*` overrides (with `from_env` naming the overriding variables), each dynamic file as loaded with its defaults filled in, and any load errors. Every secret is masked, for editors too. The console's **Configuration (JSON)** page and the app's section of the same name show it, one file at a time or all together.
+* Every save endpoint takes `?dry_run`: the agent runs exactly the checks a save runs and writes nothing, answering `200 {"valid": true, "config": …}` (the object as it would be stored, secrets masked) or the same `4xx` and error a save would. Dry runs are not logged as admin changes. The editors' **Validate** button uses it.
 
 ### Environment variables
 
@@ -334,7 +336,7 @@ The columns are the ones the console shows: events `id ts source route method pa
 
 ## Console and API
 
-The console is a plain-JS single page embedded in the binary (no build step, strict CSP). It has Overview, Events (body, headers and deliveries in a side panel), Deliveries (list + Kanban board with dead-letter retry), Logs, Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access (IP allowlists with an address tester) and Status pages, with live updates over Server-Sent Events.
+The console is a plain-JS single page embedded in the binary (no build step, strict CSP). It has Overview, Events (body, headers and deliveries in a side panel), Deliveries (list + Kanban board with dead-letter retry), Logs, Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access (IP allowlists with an address tester), Status and Configuration (JSON) pages, with live updates over Server-Sent Events.
 
 * **Viewer** tokens can read everything; secrets are masked and `add_headers` values hidden.
 * **Editor** tokens can also create, edit and delete webhooks, ingest rules, profiles, proxy rules and clients, and retry deliveries. Secrets are write-only: sending the mask `********` back keeps the stored value.

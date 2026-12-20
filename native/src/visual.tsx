@@ -8,6 +8,7 @@ import chevron from "../assets/icons/chevron.svg";
 import clock from "../assets/icons/clock.svg";
 import cross from "../assets/icons/cross.svg";
 import icAccess from "../assets/icons/access.svg";
+import icConfig from "../assets/icons/config.svg";
 import icDeliveries from "../assets/icons/deliveries.svg";
 import icEvents from "../assets/icons/events.svg";
 import icIngest from "../assets/icons/ingest.svg";
@@ -79,6 +80,7 @@ export const SECTION_ICON: Record<Section, IconAsset> = {
   proxy: icProxy,
   access: icAccess,
   system: icSystem,
+  config: icConfig,
 };
 
 /** A group's colour for its sections' icons: Traffic blue, Configuration violet, Agent grey. */

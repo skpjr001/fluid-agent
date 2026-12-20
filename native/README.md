@@ -5,7 +5,7 @@
 A desktop and mobile app for running many fluid-agents from one place. Add each agent with its console URL and an admin token. The app then shows:
 
 - a fleet view: which agents are up, which are unreachable, dead deliveries, and config errors
-- for each agent, the same sections as its built-in console: Overview, Events, Deliveries (list and board), Logs (list and summary, with captured requests/responses), Webhooks, Ingest rules, Forward profiles (each with a Form and a JSON editor), Proxy & clients, Access, and Status, live while **Live** is on
+- for each agent, the same sections as its built-in console: Overview, Events, Deliveries (list and board), Logs (list and summary, with captured requests/responses), Webhooks, Ingest rules, Forward profiles (each with a Form and a JSON editor), Proxy & clients, Access, Status, and Configuration (JSON): the agent's whole configuration, read-only with secrets masked. Every editor has **Validate**, which asks the agent to check the change without saving it. All live while **Live** is on
 
 It is built with [NSH](https://nsh.dev/). The UI is TSX running on a native shell (GTK 4 on Linux, AppKit on macOS, WinUI on Windows, and the native views of Android and iOS), with no browser or webview. On a phone it is laid out as a mobile app: a bottom bar with **Agents**, **Activity** (what needs attention and the last day's warnings and errors across every agent) and **Settings** (appearance, your agents, about), each tab a page stack with the system header and back gesture, plus bottom sheets and pull to refresh. It talks to each agent through the same console API the built-in UI uses, so it needs nothing new on the agents.
 

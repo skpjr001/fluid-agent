@@ -345,6 +345,7 @@ function Editor(props: { agent: Agent; kind: ResourceKind; item: Item | null; on
   const tab = signal<"form" | "json">("form");
   const json = signal("");
   const error = signal("");
+  const valid = signal(false);
   const busy = signal(false);
   const set = (k: string, v: unknown) => {
     const o = JSON.parse(JSON.stringify(obj())) as Item;
@@ -364,23 +365,35 @@ function Editor(props: { agent: Agent; kind: ResourceKind; item: Item | null; on
     }
     tab.set(t);
   };
+  const payloadOf = (): Item | null => {
+    if (tab() !== "json") return (prune(obj()) as Item | undefined) ?? {};
+    try {
+      return JSON.parse(json()) as Item;
+    } catch (e) {
+      error.set(R.notJson(String(e)));
+      return null;
+    }
+  };
+  const send = (payload: Item, check: boolean) =>
+    isNew ? api.create(props.agent, props.kind, payload, check) : api.update(props.agent, props.kind, String(original![idKey]), payload, check);
+  /** Runs the save's checks on the agent without saving (?dry_run). */
+  const validate = async () => {
+    error.set("");
+    valid.set(false);
+    const payload = payloadOf();
+    if (!payload) return;
+    busy.set(true);
+    valid.set(await attempt(() => send(payload, true), (msg) => error.set(msg)));
+    busy.set(false);
+  };
   const save = async () => {
     error.set("");
-    let payload: Item;
-    if (tab() === "json") {
-      try {
-        payload = JSON.parse(json()) as Item;
-      } catch (e) {
-        error.set(R.notJson(String(e)));
-        return;
-      }
-    } else payload = (prune(obj()) as Item | undefined) ?? {};
+    valid.set(false);
+    const payload = payloadOf();
+    if (!payload) return;
     busy.set(true);
     const id = String(payload[idKey] ?? original?.[idKey] ?? "");
-    const ok = await attempt(
-      () => (isNew ? api.create(props.agent, props.kind, payload) : api.update(props.agent, props.kind, String(original![idKey]), payload)),
-      (msg) => error.set(msg),
-    );
+    const ok = await attempt(() => send(payload, false), (msg) => error.set(msg));
     busy.set(false);
     if (ok) {
       flash(isNew ? R.created(m.singular, id) : R.saved(m.singular, id));
@@ -398,6 +411,7 @@ function Editor(props: { agent: Agent; kind: ResourceKind; item: Item | null; on
           <Btn label={R.schema} small variant="ghost" onPress={() => void openLink(`${props.agent.url.replace(/\/$/, "")}/api/schema/${m.schema}.schema.json`)} testID="resource-schema" />
           <View class="flex-1" />
           <Btn label={T.common.cancel} onPress={props.onClose} />
+          <Btn label={T.validate.label} onPress={validate} disabled={busy()} testID="resource-validate" />
           <Btn label={isNew ? R.create : T.common.save} variant="primary" onPress={save} busy={busy()} testID="resource-save" />
         </>
       }
@@ -412,6 +426,9 @@ function Editor(props: { agent: Agent; kind: ResourceKind; item: Item | null; on
       />
       <If when={error()}>
         <ErrorBox text={error()} />
+      </If>
+      <If when={valid()}>
+        <ErrorBox tone="ok" text={T.validate.ok} testID="resource-valid" />
       </If>
       <If
         when={tab() === "json"}

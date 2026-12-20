@@ -398,10 +398,11 @@ export function Empty(props: { text: string; children?: JSX.Element }) {
   );
 }
 
-export function ErrorBox(props: { text: string }) {
+export function ErrorBox(props: { text: string; tone?: Tone; testID?: string }) {
+  const t = () => props.tone ?? "bad";
   return (
-    <View class={`rounded-lg border px-3 py-2 ${toneBox.bad}`}>
-      <Text class={`text-sm ${toneText.bad}`}>{props.text}</Text>
+    <View testID={props.testID} class={`rounded-lg border px-3 py-2 ${toneBox[t()]}`}>
+      <Text class={`text-sm ${toneText[t()]}`}>{props.text}</Text>
     </View>
   );
 }

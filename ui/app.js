@@ -282,6 +282,7 @@ const NAV = [
   ] },
   { group: "System", items: [
     { path: "/system", label: "Status", icon: "gear", badge: "config" },
+    { path: "/config", label: "Configuration (JSON)", icon: "logs" },
   ] },
 ];
 
@@ -296,6 +297,7 @@ const ROUTES = [
   [/^\/proxy$/, () => pageProxy()],
   [/^\/access$/, () => pageAccess()],
   [/^\/system$/, () => pageSystem()],
+  [/^\/config$/, () => pageConfig()],
 ];
 
 function navigate(path, replace) {
@@ -1379,16 +1381,19 @@ function editResource(res, existing) {
     tab = t;
     for (const b of tabs.children) b.classList.toggle("on", b.dataset.tab === t);
   };
-  const showErr = (m) => { err.textContent = m; err.classList.remove("hidden"); };
+  const showErr = (m) => { err.textContent = m; err.classList.remove("hidden", "ok"); };
   tabs.append(h("button", { "data-tab": "form", class: "on", onclick: () => showTab("form") }, "Form"),
     h("button", { "data-tab": "json", onclick: () => showTab("json") }, "JSON"));
   drawForm();
+  const payloadOf = () => {
+    if (tab !== "json") return prune(obj) || {};
+    try { return JSON.parse(jsonArea.value); } catch (e) { showErr("JSON: " + e.message); return undefined; }
+  };
+  const target = () => isNew ? ["POST", res.api] : ["PUT", res.api + "/" + encodeURIComponent(existing[res.idKey])];
   const save = async () => {
     err.classList.add("hidden");
-    let payload;
-    if (tab === "json") {
-      try { payload = JSON.parse(jsonArea.value); } catch (e) { showErr("JSON: " + e.message); return; }
-    } else payload = prune(obj) || {};
+    const payload = payloadOf();
+    if (payload === undefined) return;
     try {
       if (isNew) await api("POST", res.api, payload);
       else await api("PUT", res.api + "/" + encodeURIComponent(existing[res.idKey]), payload);
@@ -1399,7 +1404,25 @@ function editResource(res, existing) {
   };
   modal((isNew ? "Create " : "Edit ") + res.singular + (isNew ? "" : " " + existing[res.idKey]),
     [tabs, err, body],
-    [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"), h("button", { class: "btn primary", onclick: save }, isNew ? "Create" : "Save")]);
+    [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"),
+      validateButton(target()[0], target()[1], payloadOf, err),
+      h("button", { class: "btn primary", onclick: save }, isNew ? "Create" : "Save")]);
+}
+
+// validateButton checks a change with ?dry_run: the agent runs every check a
+// save runs and writes nothing. msg is the editor's error box; it turns green
+// when the change is valid.
+function validateButton(method, path, body, msg) {
+  return h("button", { class: "btn", onclick: async () => {
+    const b = body();
+    if (b === undefined) return;
+    msg.classList.remove("hidden", "ok");
+    try {
+      await api(method, path + (path.includes("?") ? "&" : "?") + "dry_run", b);
+      msg.textContent = "Valid: saving this would succeed.";
+      msg.classList.add("ok");
+    } catch (e) { msg.textContent = e.message; }
+  } }, "Validate");
 }
 
 function modal(title, body, foot) {
@@ -1464,12 +1487,13 @@ async function pageProxy() {
       { k: "allow_private", label: "Allow private / loopback / metadata destinations", type: "bool" },
       { k: "private_allowlist", label: "Allowed private CIDRs", type: "list" },
     ];
+    const rulesBody = () => ({ ...obj, allowed_ports: (obj.allowed_ports || []).map(Number) });
     modal("Edit destination rules", [err, ...fields.map((f) => fieldInput(f, obj, false))],
       [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"),
+        validateButton("PUT", "/api/proxy", rulesBody, err),
         h("button", { class: "btn primary", onclick: async () => {
-          const body = { ...obj, allowed_ports: (obj.allowed_ports || []).map(Number) };
-          try { await api("PUT", "/api/proxy", body); closeModal(); toast("Saved"); route(); }
-          catch (e) { err.textContent = e.message; err.classList.remove("hidden"); }
+          try { await api("PUT", "/api/proxy", rulesBody()); closeModal(); toast("Saved"); route(); }
+          catch (e) { err.textContent = e.message; err.classList.remove("hidden", "ok"); }
         } }, "Save")]);
   };
   const el = page("Proxy & clients", {
@@ -1547,11 +1571,12 @@ async function pageAccess() {
       h("p", { class: "help" }, "The console & API list is file-only. Webhooks and ingest rules have their own Allowed IPs in their edit form.")],
     [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"),
       h("button", { class: "btn subtle", onclick: () => save({ proxy: [...a.default] }) }, "Reset to restricted default"),
+      validateButton("PUT", "/api/access", () => obj, err),
       h("button", { class: "btn primary", onclick: () => save(obj, err) }, "Save")]);
   };
   const save = async (obj, err) => {
     try { await api("PUT", "/api/access", obj); closeModal(); toast("Saved"); route(); }
-    catch (e) { if (err) { err.textContent = e.message; err.classList.remove("hidden"); } else toast(e.message, true); }
+    catch (e) { if (err) { err.textContent = e.message; err.classList.remove("hidden", "ok"); } else toast(e.message, true); }
   };
 
   const el = page("Access", {
@@ -1638,6 +1663,38 @@ async function pageSystem() {
       catch (e) { toast(e.message, true); }
     } }, icon("refresh"), "Reload config files")) : null,
     h("p", { class: "help" }, "Prometheus metrics: GET /metrics with a viewer or editor token."));
+  return { el };
+}
+
+// pageConfig shows every config the agent runs with as JSON, read-only:
+// config.json after FLUID_* overrides and each dynamic file as loaded.
+// Secrets are masked; changes go through the editors on the other pages.
+async function pageConfig() {
+  const c = await api("GET", "/api/config");
+  const errs = Object.entries(c.errors || {});
+  const files = Object.keys(c.dynamic.files).sort();
+  const docs = { "": c, "config.json": c.static.config, ...c.dynamic.files };
+  let pick = "";
+  const pre = h("pre", { class: "code config-json", tabindex: "0", "aria-label": "Configuration JSON" });
+  const show = (k) => { pick = k; pre.textContent = JSON.stringify(docs[k], null, 2); };
+  const options = [["", "Everything (one document)"], ["config.json", "config.json (static, restart to change)"], ...files.map((f) => [f, f])];
+  show("");
+  const el = page("Configuration", {
+    desc: "Every setting this agent runs with, as JSON: config.json (read at startup) and each file in the dynamic directory as loaded, with defaults filled in. Secrets are masked. Read-only: change things on the other pages, or in the files.",
+    actions: [
+      h("button", { class: "btn", onclick: () => navigator.clipboard?.writeText(pre.textContent).then(() => toast("Copied")) }, "Copy"),
+      h("button", { class: "btn", onclick: () => saveBlob(new Blob([pre.textContent + "\n"], { type: "application/json" }),
+        (pick ? pick.replaceAll("/", "-") : "fluid-agent-config.json")) }, "Download"),
+    ],
+  },
+    errs.length ? banner("danger", "Invalid config files (previous version still in use)", errs.map(([f, e]) => f + ": " + e).join("\n"))
+      : banner("info", "All config files are valid", "Loaded " + new Date(c.dynamic.loaded_at).toLocaleString() + " from " + c.dynamic.dir),
+    c.static.from_env.length ? banner("warn", "Set by environment variables",
+      c.static.from_env.join(", ") + " override config.json, so editing those fields in the file has no effect.") : null,
+    h("div", { class: "panel" },
+      h("div", { class: "toolbar" }, select(options, "", show, "File"),
+        c.static.path ? h("span", { class: "muted mono" }, "config.json: " + c.static.path) : null),
+      pre));
   return { el };
 }
 

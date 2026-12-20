@@ -17,7 +17,8 @@ export type Section =
   | "profiles"
   | "proxy"
   | "access"
-  | "system";
+  | "system"
+  | "config";
 
 const GROUP: Record<Section, keyof typeof T.groups> = {
   overview: "Traffic",
@@ -30,6 +31,7 @@ const GROUP: Record<Section, keyof typeof T.groups> = {
   proxy: "Configuration",
   access: "Configuration",
   system: "Agent",
+  config: "Agent",
 };
 export const SECTIONS: { key: Section; label: string; group: keyof typeof T.groups }[] = (Object.keys(GROUP) as Section[]).map((key) => ({
   key,

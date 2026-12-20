@@ -398,6 +398,7 @@ export const T = {
     proxy: "Proxy & clients",
     access: "Access",
     system: "Status",
+    config: "Configuration (JSON)",
   },
   groups: { Traffic: "Traffic", Configuration: "Configuration", Agent: "Agent" },
 
@@ -830,6 +831,27 @@ export const T = {
     badge: (n: number) => (n === 1 ? "1 check failing" : `${n} checks failing`),
     sqlite: "SQLite",
   },
+  /** Validating a change in an editor (the agent's ?dry_run). */
+  validate: {
+    label: "Validate",
+    ok: "Valid: saving this would succeed.",
+  },
+
+  /** The read-only JSON of every config file (GET /api/config). */
+  config: {
+    title: "Configuration",
+    subtitle: "Every setting this agent runs with, as JSON: config.json (read at startup) and each file in the dynamic directory as loaded, with defaults filled in. Secrets are masked. Read-only: change things on the other pages, or in the files.",
+    everything: "Everything",
+    staticFile: "config.json",
+    restartNote: (path: string) => `config.json${path ? ` (${path})` : ""} is read at startup: changes need a restart.`,
+    fromEnv: (vars: string[]) => `Set by environment variables: ${vars.join(", ")} override config.json, so editing those fields in the file has no effect.`,
+    errors: "Invalid config files (the previous version is still in use)",
+    allValid: (dir: string, at: string) => `All config files are valid. Loaded ${at} from ${dir}.`,
+    files: "Files",
+    what: "configuration",
+    copy: "Copy JSON",
+  },
+
   status: {
     configuration: "Configuration",
     cWebhooks: "Webhooks",

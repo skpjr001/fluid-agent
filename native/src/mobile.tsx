@@ -22,6 +22,7 @@ import { Overview } from "./screens/Overview";
 import { Proxy } from "./screens/Proxy";
 import { Resources } from "./screens/Resources";
 import { System } from "./screens/System";
+import { ConfigJson } from "./screens/ConfigJson";
 import { Deliveries, Events } from "./screens/Traffic";
 import { checkLines } from "./screens/HealthChecks";
 import { byCondition, type Condition, condition, FleetHero, hostOf, Icon, LOOK, StatusIcon, Tile } from "./visual";
@@ -422,6 +423,8 @@ function SectionPage(props: { id: string; section: Section }) {
         return <Access agent={a} />;
       case "system":
         return <System agent={a} />;
+      case "config":
+        return <ConfigJson agent={a} />;
     }
   };
   return (

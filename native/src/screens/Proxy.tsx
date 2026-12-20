@@ -240,19 +240,32 @@ function RulesEditor(props: { agent: Agent; rules: ProxyRules; onClose: () => vo
   const allowPrivate = signal(r.allow_private);
   const privateList = signal(r.private_allowlist.join("\n"));
   const error = signal("");
+  const valid = signal(false);
   const busy = signal(false);
 
-  const save = async () => {
+  const rules = (): ProxyRules | null => {
+    error.set("");
+    valid.set(false);
     const p = lines(ports()).map((x) => Number(x));
     if (p.some((n) => !Number.isInteger(n) || n < 1 || n > 65535)) {
       error.set(T.proxy.badPorts);
-      return;
+      return null;
     }
+    return { allowed_hosts: lines(hosts()), allowed_ports: p, allow_private: allowPrivate(), private_allowlist: lines(privateList()) };
+  };
+  /** Runs the save's checks on the agent without saving (?dry_run). */
+  const validate = async () => {
+    const r = rules();
+    if (!r) return;
     busy.set(true);
-    const ok = await attempt(
-      () => api.putProxy(props.agent, { allowed_hosts: lines(hosts()), allowed_ports: p, allow_private: allowPrivate(), private_allowlist: lines(privateList()) }),
-      (m) => error.set(m),
-    );
+    valid.set(await attempt(() => api.putProxy(props.agent, r, true), (m) => error.set(m)));
+    busy.set(false);
+  };
+  const save = async () => {
+    const r = rules();
+    if (!r) return;
+    busy.set(true);
+    const ok = await attempt(() => api.putProxy(props.agent, r), (m) => error.set(m));
     busy.set(false);
     if (ok) {
       flash(T.proxy.saved);
@@ -270,12 +283,16 @@ function RulesEditor(props: { agent: Agent; rules: ProxyRules; onClose: () => vo
         <>
           <View class="flex-1" />
           <Btn label={T.common.cancel} onPress={props.onClose} />
+          <Btn label={T.validate.label} onPress={validate} disabled={busy()} testID="rules-validate" />
           <Btn label={T.common.save} variant="primary" onPress={save} busy={busy()} testID="rules-save" />
         </>
       }
     >
       <If when={error()}>
         <ErrorBox text={error()} />
+      </If>
+      <If when={valid()}>
+        <ErrorBox tone="ok" text={T.validate.ok} testID="rules-valid" />
       </If>
       <Field label={T.proxy.hosts} value={hosts()} onChange={hosts.set} multiline rows={6} mono testID="rules-hosts" />
       <Field label={T.proxy.ports} value={ports()} onChange={ports.set} multiline rows={3} mono testID="rules-ports" />

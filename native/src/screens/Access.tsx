@@ -209,8 +209,18 @@ function Verdict(props: { label: string; v: AccessVerdict }) {
 function EditProxy(props: { agent: Agent; list: string[]; def: string[]; onClose: () => void; onSaved: () => void }) {
   const text = signal(props.list.join("\n"));
   const error = signal("");
+  const valid = signal(false);
   const busy = signal(false);
+  const validate = async () => {
+    error.set("");
+    valid.set(false);
+    busy.set(true);
+    valid.set(await attempt(() => api.putAccess(props.agent, lines(), true), (m) => error.set(m)));
+    busy.set(false);
+  };
   const save = async (list: string[]) => {
+    error.set("");
+    valid.set(false);
     busy.set(true);
     const ok = await attempt(() => api.putAccess(props.agent, list), (m) => error.set(m));
     busy.set(false);
@@ -235,12 +245,16 @@ function EditProxy(props: { agent: Agent; list: string[]; def: string[]; onClose
           <Btn label={A.resetDefault} onPress={() => void save([...props.def])} testID="access-reset" />
           <View class="flex-1" />
           <Btn label={T.common.cancel} onPress={props.onClose} />
+          <Btn label={T.validate.label} onPress={validate} disabled={busy()} testID="access-validate" />
           <Btn label={T.common.save} variant="primary" onPress={() => void save(lines())} busy={busy()} testID="access-save" />
         </>
       }
     >
       <If when={error()}>
         <ErrorBox text={error()} />
+      </If>
+      <If when={valid()}>
+        <ErrorBox tone="ok" text={T.validate.ok} testID="access-valid" />
       </If>
       <Field label={A.proxyCard} value={text()} onChange={text.set} multiline rows={8} mono help={A.proxyHelp} testID="access-proxy" />
       <Text class="text-xs text-muted-foreground">{A.proxyEditNote}</Text>

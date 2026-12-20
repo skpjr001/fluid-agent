@@ -58,6 +58,7 @@ type App struct {
 	tracing bool
 	env     hostEnv
 	notes   []DeployNote
+	cfgPath string // config.json as given on the command line (absolute)
 
 	draining  atomic.Bool       // shutting down: /readyz answers 503
 	untrusted untrustedProxies  // reverse proxies seen in front that are not in trusted_proxies
@@ -141,6 +142,9 @@ func cmdServe(args []string) error {
 		return err
 	}
 	logBootstrap(created)
+	if abs, err := filepath.Abs(*cfgPath); err == nil {
+		app.cfgPath = abs
+	}
 	app.hooks = lifecycle
 	return app.Serve(ctx)
 }

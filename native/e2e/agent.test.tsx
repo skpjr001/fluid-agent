@@ -95,6 +95,45 @@ live("a proxy client created in the app is kept by the agent", async () => {
   await again.waitFor(name, WAIT);
 });
 
+live("the configuration JSON is the real agent's, with its secrets masked", async () => {
+  const app = await desktop(saved(agent.editor), "linux");
+  await app.waitFor("nav-agent-e2e");
+  await app.press("nav-agent-e2e");
+  await app.press("nav-config");
+  await app.waitFor("config-json", WAIT);
+  const all = app.texts().join("\n");
+  expect(all).toContain('"admin.json"');
+  expect(all).toContain("FLUID_ADMIN_ADDR"); // run.sh sets it
+  expect(all).not.toContain(agent.editor);
+  expect(all).not.toContain(agent.viewer);
+  await app.press("config-file-admin.json");
+  expect(app.texts().join("\n")).toContain('"********"');
+});
+
+live("Validate asks the real agent and saves nothing", async () => {
+  const app = await desktop(saved(agent.editor), "linux");
+  await app.waitFor("nav-agent-e2e");
+  await app.press("nav-agent-e2e");
+  await app.press("nav-access");
+  await app.waitFor("access-edit", WAIT);
+  await app.press("access-edit");
+  await app.clear("access-proxy");
+  await app.type("access-proxy", "not-an-address");
+  await app.press("access-validate");
+  await app.waitUntil(() => shows(app, "not-an-address"), WAIT);
+  expect(app.shows("access-valid")).toBe(false);
+  await app.clear("access-proxy");
+  await app.type("access-proxy", "10.0.0.0/8");
+  await app.press("access-validate");
+  await app.waitFor("access-valid", WAIT);
+  // nothing was written: the agent still has its own list
+  await app.press("Cancel");
+  await app.press("nav-config");
+  await app.waitFor("config-json", WAIT);
+  await app.press("config-file-access.json");
+  expect(app.texts().join("\n")).not.toContain("not-an-address");
+});
+
 live("the agent's viewer token gives a read-only console", async () => {
   const app = await desktop(saved(agent.viewer), "linux");
   await app.waitFor("VIEWER", WAIT);

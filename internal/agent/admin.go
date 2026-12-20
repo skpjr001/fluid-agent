@@ -73,6 +73,7 @@ func (a *Admin) Handler() http.Handler {
 	route("GET /api/status", false, a.status)
 	route("GET /api/health", false, a.health)
 	route("POST /api/reload", true, a.reload)
+	route("GET /api/config", false, a.getConfig)
 	route("GET /metrics", false, a.metrics)
 	api.HandleFunc("GET /api/schema/{name}", a.schema) // public: the schemas are published anyway
 
@@ -130,7 +131,7 @@ func (a *Admin) guard(editor bool, next http.Handler) http.Handler {
 			return
 		}
 		a.app.metrics.Inc("fluid_admin_requests_total", "role", string(p.Role), "result", "ok")
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && !dryRun(r) {
 			slog.Info("admin change", "kind", "admin", "client", p.Name, "method", r.Method, "url", r.URL.Path,
 				"source_ip", ClientIP(r, a.app.cfg.Trusted).String())
 		}
@@ -376,6 +377,14 @@ func (a *Admin) putAccess(w http.ResponseWriter, r *http.Request) {
 	if in.Proxy != nil {
 		next.Proxy.Allow = orEmpty(*in.Proxy)
 	}
+	if dryRun(r) {
+		if err := next.normalize(); err != nil {
+			saveErr(w, invalid(err))
+			return
+		}
+		writeValid(w, map[string]any{"proxy": next.Proxy.Allow, "admin": next.Admin.Allow})
+		return
+	}
 	if err := a.app.store.SaveAccess(next); err != nil {
 		saveErr(w, err)
 		return
@@ -447,6 +456,15 @@ func (a *Admin) putProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	pc := a.cloneProxy()
 	pc.AllowedHosts, pc.AllowedPorts, pc.AllowPrivate, pc.PrivateAllowlist = in.AllowedHosts, in.AllowedPorts, in.AllowPrivate, in.PrivateAllowlist
+	if dryRun(r) {
+		if err := pc.normalize(); err != nil {
+			saveErr(w, invalid(err))
+			return
+		}
+		writeValid(w, proxyView{AllowedHosts: orEmpty(pc.AllowedHosts), AllowedPorts: pc.AllowedPorts,
+			AllowPrivate: pc.AllowPrivate, PrivateAllowlist: orEmpty(pc.PrivateAllowlist)})
+		return
+	}
 	if err := a.app.store.SaveProxy(pc); err != nil {
 		saveErr(w, err)
 		return
@@ -546,6 +564,7 @@ type fileResource[T any] struct {
 	all     func() []*T
 	get     func(id string) *T
 	save    func(*T) error
+	check   func(*T) error // the validation save runs, without writing (?dry_run)
 	id      func(*T) *string
 	stamps  func(*T) (*time.Time, *time.Time)
 	secrets func(*T, bool) []secretRef // secret fields; bool = also viewer-only fields
@@ -643,6 +662,14 @@ func registerCRUD[T any](a *Admin, mux *http.ServeMux, res fileResource[T]) {
 			oc, _ := res.stamps(deepCopy(old))
 			*created = *oc
 		}
+		if dryRun(r) {
+			if err := res.check(in); err != nil {
+				saveErr(w, invalid(err))
+				return
+			}
+			writeValid(w, masked(res, in, principalOf(r).Role))
+			return
+		}
 		if err := res.save(in); err != nil {
 			saveErr(w, err)
 			return
@@ -724,6 +751,7 @@ func webhookResource(app *App) fileResource[Webhook] {
 		},
 		get:     app.store.Webhook,
 		save:    app.store.SaveWebhook,
+		check:   (*Webhook).normalize,
 		id:      func(w *Webhook) *string { return &w.ID },
 		stamps:  func(w *Webhook) (*time.Time, *time.Time) { return &w.CreatedAt, &w.UpdatedAt },
 		secrets: func(w *Webhook, viewer bool) []secretRef { return routeSecrets(&w.RouteOptions, viewer) },
@@ -754,6 +782,7 @@ func profileResource(app *App) fileResource[Profile] {
 		},
 		get:    app.store.Profile,
 		save:   app.store.SaveProfile,
+		check:  (*Profile).normalize,
 		id:     func(p *Profile) *string { return &p.Name },
 		stamps: func(p *Profile) (*time.Time, *time.Time) { return &p.CreatedAt, &p.UpdatedAt },
 		// profile headers usually hold provider credentials: always write-only
@@ -785,6 +814,7 @@ func ingestResource(app *App) fileResource[IngestRule] {
 			return nil
 		},
 		save:    app.store.SaveIngestRule,
+		check:   (*IngestRule).normalize,
 		id:      func(r *IngestRule) *string { return &r.ID },
 		stamps:  func(r *IngestRule) (*time.Time, *time.Time) { return &r.CreatedAt, &r.UpdatedAt },
 		secrets: func(r *IngestRule, viewer bool) []secretRef { return routeSecrets(&r.RouteOptions, viewer) },
