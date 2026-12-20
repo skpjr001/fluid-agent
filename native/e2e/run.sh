@@ -15,7 +15,7 @@
 # its console and webhook listeners published on free loopback ports and a
 # known editor token, reads the viewer token the agent generated, writes
 # them to e2e/agent.json, runs e2e/*.test.tsx (headless, live network), and
-# then removes the container and restores e2e/agent.json.
+# then removes the container (with its volume) and restores e2e/agent.json.
 #
 # Needs podman (a running `podman machine` on macOS and Windows) and nsh.
 set -eu
@@ -48,7 +48,7 @@ cleanup() {
     echo "e2e: agent left running: $NAME at http://127.0.0.1:$ADMIN_PORT (editor token $EDITOR)"
   else
     [ $status = 0 ] || podman logs --tail 40 "$NAME" 2>&1 | sed 's/^/agent: /' >&2 || true
-    podman rm -f "$NAME" >/dev/null 2>&1 || true
+    podman rm -f -v "$NAME" >/dev/null 2>&1 || true # -v: and its /app volume
   fi
   exit $status
 }
