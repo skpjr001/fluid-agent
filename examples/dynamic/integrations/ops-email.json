@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/schema/integration.schema.json",
+  "id": "ops-email",
+  "type": "smtp",
+  "description": "Alerts to the ops team",
+  "alerts": {
+    "startup": true,
+    "restart": true,
+    "shutdown": true,
+    "health": true,
+    "config_error": true,
+    "dead_letters": true
+  },
+  "smtp": {
+    "host": "smtp.example.com",
+    "port": 587,
+    "security": "starttls",
+    "username": "alerts@example.com",
+    "password_env": "FLUID_SMTP_PASSWORD",
+    "from_name": "Fluid Agent",
+    "from_email": "alerts@example.com",
+    "to": ["ops@example.com"],
+    "cc": ["team-lead@example.com"],
+    "bcc": ["audit@example.com"],
+    "subject_prefix": "[fluid-agent prod-mumbai]"
+  }
+}

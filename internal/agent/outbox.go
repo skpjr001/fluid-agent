@@ -481,6 +481,9 @@ func (o *Outbox) logAttempt(ev *Event, d Delivery, res attemptResult) {
 
 func (o *Outbox) finish(d Delivery, status string, code int, ms int64, errMsg string) {
 	o.update(d, status, code, ms, errMsg, time.Now())
+	if status == "dead" && o.app.alerts != nil {
+		o.app.alerts.deadLetter(d, errMsg)
+	}
 	if !o.app.cfg.Database.StoreEventBodies {
 		o.app.db.Exec(`UPDATE events SET body = NULL WHERE id = ? AND NOT EXISTS (
 			SELECT 1 FROM deliveries WHERE event_id = ? AND status IN ('pending','inflight'))`, d.EventID, d.EventID)

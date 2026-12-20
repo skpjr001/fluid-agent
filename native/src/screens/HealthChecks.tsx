@@ -29,6 +29,15 @@ export function checkLines(c: HealthReport): Line[] {
       ms: c.database.ms,
       error: c.database.error,
     },
+    ...(c.integrations ?? []).map((i) => ({
+      key: `integration-${i.id}`,
+      name: T.checks.integration(i.id),
+      where: i.type,
+      ok: !i.checked || i.ok,
+      state: !i.checked ? T.checks.notChecked : i.ok ? T.checks.ok : T.checks.failingOne,
+      ms: i.ms,
+      error: i.checked ? i.error : undefined,
+    })),
   ];
 }
 

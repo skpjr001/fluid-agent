@@ -25,6 +25,9 @@ APP=$(cd "$HERE/.." && pwd)
 ROOT=$(cd "$APP/.." && pwd)
 IMAGE=${IMAGE:-localhost/fluid-agent:e2e}
 NAME=fluid-agent-e2e-$$
+MAIL=$NAME-mail # Mailpit: a real SMTP server whose API shows what arrived
+NET=$NAME-net
+MAILPIT_IMAGE=${MAILPIT_IMAGE:-docker.io/axllent/mailpit:v1.27}
 VERSION=e2e-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)
 EDITOR=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 NSH=${NSH:-nsh}
@@ -39,16 +42,18 @@ free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",
 ADMIN_PORT=$(free_port)
 WEBHOOK_PORT=$(free_port)
 CLOSED_PORT=$(free_port) # nothing listens here: an unreachable agent
+MAIL_PORT=$(free_port)
 
 cp "$CONFIG" "$BACKUP"
 cleanup() {
   status=$?
   cp "$BACKUP" "$CONFIG" && rm -f "$BACKUP"
   if [ "${KEEP:-}" = 1 ]; then
-    echo "e2e: agent left running: $NAME at http://127.0.0.1:$ADMIN_PORT (editor token $EDITOR)"
+    echo "e2e: agent left running: $NAME at http://127.0.0.1:$ADMIN_PORT (editor token $EDITOR); mail at http://127.0.0.1:$MAIL_PORT"
   else
     [ $status = 0 ] || podman logs --tail 40 "$NAME" 2>&1 | sed 's/^/agent: /' >&2 || true
-    podman rm -f -v "$NAME" >/dev/null 2>&1 || true # -v: and its /app volume
+    podman rm -f -v "$NAME" "$MAIL" >/dev/null 2>&1 || true # -v: and its /app volume
+    podman network rm -f "$NET" >/dev/null 2>&1 || true
   fi
   exit $status
 }
@@ -57,11 +62,15 @@ trap cleanup EXIT INT TERM
 echo "e2e: building $IMAGE ($VERSION)"
 podman build -q ${DNS:+--dns "$DNS"} --build-arg VERSION="$VERSION" -t "$IMAGE" "$ROOT" >/dev/null
 
+echo "e2e: starting Mailpit"
+podman network create "$NET" >/dev/null
+podman run -d --name "$MAIL" --network "$NET" --network-alias mailpit -p "127.0.0.1:$MAIL_PORT:8025" "$MAILPIT_IMAGE" >/dev/null
+
 echo "e2e: starting the agent"
 # The console listens on every interface in the container (its default is
 # loopback), published on loopback only; Podman forwards from a private
 # address, which the default console allowlist admits.
-podman run -d --name "$NAME" \
+podman run -d --name "$NAME" --network "$NET" \
   -p "127.0.0.1:$ADMIN_PORT:9000" -p "127.0.0.1:$WEBHOOK_PORT:8081" \
   -e FLUID_ADMIN_ADDR=:9000 -e PROXY_ADMIN_TOKEN="$EDITOR" -e FLUID_LOG_LEVEL=info \
   "$IMAGE" >/dev/null
@@ -79,11 +88,12 @@ AGENT_VERSION=$(curl -fs -H "Authorization: Bearer $EDITOR" "$URL/api/status" | 
 
 SHOTS=${SHOTS:-$HERE/.shots}
 [ -z "${TARGET:-}" ] || mkdir -p "$SHOTS"
-python3 - "$CONFIG" "$URL" "$EDITOR" "$VIEWER" "$AGENT_VERSION" "http://127.0.0.1:$CLOSED_PORT" "${TARGET:-}" "$SHOTS" <<'EOF'
+python3 - "$CONFIG" "$URL" "$EDITOR" "$VIEWER" "$AGENT_VERSION" "http://127.0.0.1:$CLOSED_PORT" "${TARGET:-}" "$SHOTS" "http://127.0.0.1:$MAIL_PORT" <<'EOF'
 import json, sys
-path, url, editor, viewer, version, closed, target, shots = sys.argv[1:]
+path, url, editor, viewer, version, closed, target, shots, mail = sys.argv[1:]
 c = json.load(open(path))
-c.update(url=url, editor=editor, viewer=viewer, version=version, closed=closed, target=target, shots=shots)
+# smtp: where the agent (in the same Podman network) reaches Mailpit
+c.update(url=url, editor=editor, viewer=viewer, version=version, closed=closed, target=target, shots=shots, mail=mail, smtp="mailpit:1025")
 json.dump(c, open(path, "w"), indent=2)
 EOF
 
@@ -95,3 +105,26 @@ if [ -n "${TARGET:-}" ]; then
 else
   "$NSH" test e2e/agent.test.tsx
 fi
+
+# The test's email, as Mailpit received it (the test host has no network of its own).
+echo "e2e: checking the test email in Mailpit"
+python3 - "http://127.0.0.1:$MAIL_PORT" <<'EOF'
+import json, sys, urllib.request
+base = sys.argv[1]
+get = lambda p: urllib.request.urlopen(base + p, timeout=10).read()
+msgs = json.loads(get("/api/v1/messages"))["messages"]
+assert len(msgs) == 1, f"want 1 email, Mailpit has {len(msgs)}"
+m = json.loads(get("/api/v1/message/" + msgs[0]["ID"]))
+addrs = lambda k: [x["Address"] for x in m[k] or []]
+assert m["From"] == {"Name": "Fluid E2E", "Address": "agent@e2e.test"}, m["From"]
+assert addrs("To") == ["ops@e2e.test"], addrs("To")
+assert addrs("Cc") == ["lead@e2e.test"], addrs("Cc")
+assert addrs("Bcc") == ["audit@e2e.test"], addrs("Bcc")  # delivered to it...
+# ...but never shown: Mailpit puts a Bcc line of its own (from the SMTP
+# envelope) and its trace lines above what the agent sent, which starts at From:
+raw = get("/api/v1/message/" + msgs[0]["ID"] + "/raw").decode()
+sent = raw[raw.index("\nFrom: ") + 1:]
+assert "audit@e2e.test" not in sent.split("\r\n\r\n")[0].split("\n\n")[0], "Bcc must never be in the agent's headers"
+assert "Test alert" in m["Subject"], m["Subject"]
+print(f"e2e: email ok: {m['Subject']!r} to {addrs('To')}, cc {addrs('Cc')}, bcc delivered and hidden")
+EOF

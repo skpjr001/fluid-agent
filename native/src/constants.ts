@@ -65,7 +65,7 @@ export const DOT_CLASS = {
 } as const;
 
 /** The kinds of log entries the agent writes. */
-export const LOG_KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
+export const LOG_KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "alert", "app"];
 /** Summary keys left out of the overview's traffic (not traffic). */
 export const NOT_TRAFFIC = ["deploy", "system", "config"];
 
@@ -163,6 +163,9 @@ export const TEMPLATES = {
   ingest: { id: "new-rule", match: { type: "suffix", value: "/callbacks/provider" }, targets: ["http://app.internal:8000/callbacks"], allowed_ips: ["203.0.113.0/24"] },
   profiles: { name: "provider", base_url: "https://api.example.com/v1", headers: { Authorization: "Bearer CHANGE-ME" }, allowed_methods: ["GET", "POST"] },
 } as Record<"webhooks" | "ingest" | "profiles", Record<string, unknown>>;
+
+/** What the agent sends instead of a stored secret; sent back, it keeps the stored value. */
+export const MASK = "********";
 
 /** A field of the resource form (the console's): its JSON path, label and kind. */
 export type FormField = {
@@ -398,6 +401,7 @@ export const T = {
     proxy: "Proxy & clients",
     access: "Access",
     system: "Status",
+    alerts: "Alerts & integrations",
     config: "Configuration (JSON)",
   },
   groups: { Traffic: "Traffic", Configuration: "Configuration", Agent: "Agent" },
@@ -830,7 +834,78 @@ export const T = {
     unsupported: "This agent doesn't report health checks. Update it to v0.6.5 or later.",
     badge: (n: number) => (n === 1 ? "1 check failing" : `${n} checks failing`),
     sqlite: "SQLite",
+    integration: (id: string) => `Integration ${id}`,
+    notChecked: "not checked yet",
+    failingOne: "failing",
   },
+  /** Alerts & integrations. Channel types, their fields and the alert types
+   * come from the agent; these are only the screen's own words. */
+  alerts: {
+    title: "Alerts & integrations",
+    subtitle: "Where this agent sends alerts: startup, restarts after a crash, shutdown, failing health checks, config errors and dead letters. Each integration chooses its own alerts.",
+    add: "Add integration",
+    addTitle: (label: string) => `Add ${label} integration`,
+    editTitle: (label: string, id: string) => `Edit ${label} ${id}`,
+    chooseType: "How should this agent send alerts?",
+    settings: "Alert settings",
+    settingsHelp: "Shared by every integration (alerts.json). The cooldown sends the same alert at most once in that time.",
+    agentName: "Agent name in alerts",
+    agentNameHelp: "Empty: the host name.",
+    cooldown: "Default cooldown",
+    cooldownHelp: "The same alert at most once in this time, unless an integration sets its own.",
+    allOff: "Switch every alert off",
+    off: "Alerts are switched off: alerts.json has disabled set, so no integration sends anything.",
+    on: "on",
+    switchedOff: "switched off",
+    none: "No integrations yet. Add one to get alerts by email when this agent starts, restarts after a crash, stops or has a problem.",
+    integrations: "Integrations",
+    recent: "Recent alerts",
+    noRecent: "No alerts yet.",
+    integration: "Integration",
+    name: "Name (file name)",
+    namePlaceholder: "ops-email",
+    description: "Description",
+    disabled: "Disabled (send nothing, keep the settings)",
+    integrationCooldown: "Cooldown",
+    integrationCooldownHelp: (d: string) => `Empty: the alert settings' (${d}).`,
+    alertsToSend: "Alerts to send",
+    noAlerts: "none",
+    connected: "connected",
+    failing: "failing",
+    notChecked: "not checked",
+    disabledBadge: "disabled",
+    lastSent: (when: string) => `last sent ${when}`,
+    neverSent: "never sent",
+    check: "Check connection",
+    checkTitle: (id: string) => `Check ${id}`,
+    test: "Send test",
+    testTitle: "Send a test alert",
+    testTitleUnsaved: "Send a test alert (unsaved settings)",
+    testTo: "Send to",
+    testToHelp: "One address to send only to it, or empty for every configured recipient.",
+    testToPlaceholder: "Empty: the configured To, Cc and Bcc",
+    testAllEndpoints: "The test alert is posted to every endpoint.",
+    endpointUrl: (n: number) => `URL ${n}`,
+    endpointUrlPlaceholder: "https://ops.example.com/hooks/fluid",
+    endpointAuth: "Authorization header (optional)",
+    endpointAuthPlaceholder: "e.g. Bearer abc",
+    endpointAuthKept: "Stored header hidden: leave empty to keep it",
+    addEndpoint: "Add URL",
+    removeEndpoint: "Remove URL",
+    sending: "Sending…",
+    testSent: "Test sent: check the inbox.",
+    testFailed: "Test failed: see the step that failed below.",
+    saveFirst: "Save the integration first, then send a test (Validate checks the settings now).",
+    deleteTitle: (id: string) => `Delete integration ${id}?`,
+    deleteText: "This removes its JSON file from the dynamic directory. Alerts already sent stay in the history.",
+    deleted: (id: string) => `Deleted ${id}`,
+    created: (id: string) => `Created ${id}`,
+    saved: (id: string) => `Saved ${id}`,
+    settingsSaved: "Alert settings saved",
+    schema: "JSON Schema",
+    status: { pending: "pending", sent: "sent", failed: "failed", dropped: "dropped" } as Record<string, string>,
+  },
+
   /** Validating a change in an editor (the agent's ?dry_run). */
   validate: {
     label: "Validate",

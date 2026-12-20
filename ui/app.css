@@ -443,3 +443,8 @@ input, select, textarea { border-radius: var(--shape-field); }
 
 /* Atlassian lozenges keep their small radius */
 .lz { border-radius: var(--shape-lozenge); }
+
+ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps .form-error { margin: 4px 0 0; }
+.endpoints { display: grid; gap: 8px; }
+.endpoint { display: grid; grid-template-columns: 2fr 1.4fr auto; gap: 8px; }

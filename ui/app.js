@@ -58,6 +58,7 @@ const ICONS = {
   route: "M6 3v12a3 3 0 0 0 3 3h9M15 15l3 3-3 3M6 3l-3 3M6 3l3 3",
   key: "M15 7a4 4 0 1 1-4 4M11 11 3 19v2h3l1-1v-2h2v-2h2l1-1",
   shield: "M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6z",
+  bell: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
   gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12l2-1-1-3-2 .5-1.5-1.5L17 5l-3-1-1 2h-2L10 4 7 5l.5 2L6 8.5 4 8l-1 3 2 1v0l-2 1 1 3 2-.5L7.5 17 7 19l3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3z",
   plus: "M12 5v14M5 12h14",
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
@@ -282,6 +283,7 @@ const NAV = [
   ] },
   { group: "System", items: [
     { path: "/system", label: "Status", icon: "gear", badge: "config" },
+    { path: "/alerts", label: "Alerts & integrations", icon: "bell" },
     { path: "/config", label: "Configuration (JSON)", icon: "logs" },
   ] },
 ];
@@ -298,6 +300,7 @@ const ROUTES = [
   [/^\/access$/, () => pageAccess()],
   [/^\/system$/, () => pageSystem()],
   [/^\/config$/, () => pageConfig()],
+  [/^\/alerts$/, () => pageAlerts()],
 ];
 
 function navigate(path, replace) {
@@ -972,7 +975,7 @@ async function pageDeliveries() {
 
 // ---------------------------------------------------------------- logs
 
-const KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "app"];
+const KINDS = ["proxy_http", "proxy_connect", "proxy_denied", "forward", "relay", "webhook", "ingest", "delivery", "auth", "admin", "config", "system", "alert", "app"];
 
 async function pageLogs() {
   // a link that sets no filter opens the last hour
@@ -1316,6 +1319,8 @@ function fieldInput(f, obj, isNew) {
   const disabled = f.create && !isNew;
   let input;
   switch (f.type) {
+    case "endpoints":
+      return endpointsInput(f, v || [], set);
     case "bool":
       return h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!v, onchange: (e) => set(e.target.checked) }), f.label);
     case "number":
@@ -1664,6 +1669,216 @@ async function pageSystem() {
     } }, icon("refresh"), "Reload config files")) : null,
     h("p", { class: "help" }, "Prometheus metrics: GET /metrics with a viewer or editor token."));
   return { el };
+}
+
+// ---------------------------------------------------------------- alerts & integrations
+
+// pageAlerts: the alert channels (integrations), their health, the alert
+// settings shared by all, and the alerts sent lately. Channel types, their
+// fields and the alert types come from the agent (GET /api/integrations/types):
+// nothing here is hard-coded.
+async function pageAlerts() {
+  const [meta, list, settings, hist, hl] = await Promise.all([
+    api("GET", "/api/integrations/types"), api("GET", "/api/integrations?limit=500"), api("GET", "/api/alerts"),
+    api("GET", "/api/alerts/history?limit=50"), api("GET", "/api/health").catch(() => null)]);
+  const health = Object.fromEntries(((hl && hl.integrations) || []).map((x) => [x.id, x]));
+  const typeOf = (t) => meta.types.find((x) => x.type === t);
+  const status = (it) => {
+    if (it.disabled) return lozenge("disabled");
+    const x = health[it.id];
+    if (!x || !x.checked) return lozenge("not checked");
+    return x.ok ? lozenge("connected", "success") : lozenge("failing", "danger");
+  };
+  const add = () => {
+    if (meta.types.length === 1) return editIntegration(meta, null, meta.types[0].type);
+    modal("Add an integration", [h("p", {}, "How should this agent send alerts?"),
+      ...meta.types.map((t) => h("button", { class: "btn", onclick: () => editIntegration(meta, null, t.type) }, t.label))],
+    [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel")]);
+  };
+  const el = page("Alerts & integrations", {
+    desc: "Where this agent sends alerts (startup, restarts after a crash, shutdown, failing health checks, config errors, dead letters). Each integration chooses its own alerts; each is a JSON file in the dynamic directory's integrations folder.",
+    actions: isEditor() ? [h("button", { class: "btn", onclick: () => editAlertSettings(settings) }, icon("edit"), "Alert settings"),
+      h("button", { class: "btn primary", onclick: add }, icon("plus"), "Add integration")] : null,
+  }, viewerNote(),
+    settings.settings.disabled ? banner("warn", "Alerts are switched off", "alerts.json has \"disabled\": true, so no integration sends anything.", true) : null,
+    h("div", { class: "panel" }, h("h2", {}, "Integrations"),
+      list.items.length ? table([
+        { label: "Integration", render: (it) => h("span", { class: "mono" }, it.id) },
+        { label: "Type", render: (it) => (typeOf(it.type) || { label: it.type }).label },
+        { label: "Status", render: status },
+        { label: "Alerts", render: (it) => meta.alerts.filter((a) => (it.alerts && a.type in it.alerts) ? it.alerts[a.type] : a.default).map((a) => a.label).join(", ") || "none" },
+        { label: "Last sent", render: (it) => (health[it.id] && health[it.id].last_sent_at) ? when(health[it.id].last_sent_at) : h("span", { class: "muted" }, "never") },
+      ], list.items, (it) => showIntegration(meta, it, health[it.id]))
+        : emptyState("No integrations yet", "Add one to get alerts by email when this agent starts, restarts after a crash, stops or has a problem.",
+          isEditor() ? h("button", { class: "btn primary", onclick: add }, "Add integration") : null)),
+    h("div", { class: "grid-2" },
+      h("div", { class: "panel" }, h("h2", {}, "Alert settings"), props([
+        ["Agent name in alerts", settings.agent_name], ["Default cooldown", settings.cooldown],
+        ["Alerts", settings.settings.disabled ? lozenge("switched off", "danger") : lozenge("on", "success")]]),
+        h("p", { class: "help" }, "Shared by every integration (alerts.json). The cooldown sends the same alert at most once in that time.")),
+      h("div", { class: "panel" }, h("h2", {}, "Alert types"),
+        h("ul", { class: "plain" }, meta.alerts.map((a) => h("li", {}, h("strong", {}, a.label), " ", lozenge(a.severity, a.severity === "critical" ? "danger" : a.severity === "warning" ? "warn" : "info"), h("div", { class: "help" }, a.description)))))),
+    h("div", { class: "panel" }, h("h2", {}, "Recent alerts"),
+      hist.items.length ? table([
+        { label: "When", render: (r) => when(r.created_at) },
+        { label: "Integration", render: (r) => h("span", { class: "mono" }, r.integration) },
+        { label: "Alert", render: (r) => r.title },
+        { label: "Status", render: (r) => lozenge(r.status, r.status === "sent" ? "success" : r.status === "failed" ? "danger" : r.status === "pending" ? "warn" : "") },
+        { label: "Error", render: (r) => h("span", { class: "muted" }, r.last_error || "") },
+      ], hist.items) : h("p", { class: "muted" }, "No alerts yet.")));
+  return { el };
+}
+
+function stepsView(steps) {
+  return h("ul", { class: "timeline steps" }, steps.map((st) => h("li", {},
+    lozenge(st.ok ? "ok" : "failed", st.ok ? "success" : "danger"),
+    h("div", {}, h("strong", {}, st.name), st.detail ? " " + st.detail : "", st.error ? h("div", { class: "form-error" }, st.error) : null),
+    h("span", { class: "mono muted" }, st.ms + " ms"))));
+}
+
+function showIntegration(meta, it, health) {
+  const check = async () => {
+    try { const r = await api("GET", "/api/integrations/" + encodeURIComponent(it.id) + "/check"); modal("Check " + it.id, [stepsView(r.steps)], [h("button", { class: "btn primary", onclick: () => { closeModal(); route(); } }, "Close")]); }
+    catch (e) { toast(e.message, true); }
+  };
+  openDetail("Integration / " + it.id, it.id,
+    h("div", { class: "toolbar" },
+      isEditor() ? h("button", { class: "btn primary", onclick: () => editIntegration(meta, it, it.type) }, icon("edit"), "Edit") : null,
+      h("button", { class: "btn", onclick: check }, "Check connection"),
+      isEditor() ? h("button", { class: "btn", onclick: () => testIntegration(it.id, null, it.type) }, "Send test") : null,
+      isEditor() ? h("button", { class: "btn subtle", onclick: () => deleteResource({ api: "/api/integrations", singular: "integration" }, it.id) }, icon("trash"), "Delete") : null),
+    health && health.checked ? props([["Connection", health.ok ? lozenge("ok", "success") : lozenge("failing", "danger")],
+      ["Checked", when(health.checked_at)], ["Error", health.error || ""], ["Last sent", health.last_sent_at ? when(health.last_sent_at) : "never"],
+      ["Last send error", health.last_error || ""]]) : null,
+    h("h3", {}, "File"), h("pre", { class: "code" }, JSON.stringify(it, null, 2)));
+}
+
+// endpointsInput: many URLs, each with an optional Authorization header
+// (stored ones come back masked and are kept unless replaced).
+function endpointsInput(f, list, set) {
+  const rows = list.map((e) => ({ ...e }));
+  const box = h("div", { class: "endpoints" });
+  const draw = () => {
+    set(rows.filter((e) => e.url && e.url.trim()).map((e) => (e.authorization ? { url: e.url.trim(), authorization: e.authorization } : { url: e.url.trim() })));
+    fill(box, ...rows.map((e, i) => h("div", { class: "endpoint" },
+      h("input", { type: "url", value: e.url || "", placeholder: "https://ops.example.com/hooks/fluid", "aria-label": "URL " + (i + 1),
+        onchange: (ev) => { e.url = ev.target.value; draw(); } }),
+      h("input", { type: "password", autocomplete: "new-password", value: e.authorization === MASK ? "" : (e.authorization || ""),
+        placeholder: e.authorization === MASK ? "Authorization: unchanged" : "Authorization (optional), e.g. Bearer abc", "aria-label": "Authorization header " + (i + 1),
+        onchange: (ev) => { e.authorization = ev.target.value || (e.authorization === MASK ? MASK : ""); draw(); } }),
+      h("button", { class: "btn subtle", type: "button", "aria-label": "Remove URL " + (i + 1), onclick: () => { rows.splice(i, 1); draw(); } }, icon("close")))),
+    h("button", { class: "btn sm", type: "button", onclick: () => { rows.push({ url: "" }); draw(); } }, icon("plus"), "Add URL"));
+  };
+  draw();
+  return h("div", { class: "field" }, h("span", {}, f.label), box, f.help ? h("div", { class: "help" }, f.help) : null);
+}
+
+// testIntegration sends a test alert, with unsaved settings when given.
+function testIntegration(id, config, type) {
+  const to = h("input", { type: "email", placeholder: "Empty: the configured To, Cc and Bcc", "aria-label": "Send the test to" });
+  const out = h("div", {});
+  const send = async () => {
+    fill(out, h("p", { class: "muted" }, "Sending…"));
+    try {
+      const body = {};
+      if (to.value.trim()) body.to = to.value.trim();
+      if (config) body.config = config;
+      const r = await api("POST", "/api/integrations/" + encodeURIComponent(id) + "/test", body);
+      fill(out, r.ok ? banner("info", "Test sent", "Check the inbox.", true) : banner("danger", "Test failed", "See the step that failed below.", true), stepsView(r.steps));
+    } catch (e) { fill(out, h("div", { class: "form-error" }, e.message)); }
+  };
+  modal("Send a test alert" + (config ? " (unsaved settings)" : ""), [
+    type === "smtp" ? h("label", { class: "field" }, h("span", {}, "Send to"), to, h("div", { class: "help" }, "One address to send only to it, or empty for every configured recipient."))
+      : h("p", {}, "The test alert is posted to every endpoint."), out],
+  [h("button", { class: "btn subtle", onclick: closeModal }, "Close"), h("button", { class: "btn primary", onclick: send }, "Send test")]);
+}
+
+// editIntegration: the form is built from the type's fields and the alert
+// catalog the agent serves, plus a JSON tab.
+function editIntegration(meta, existing, type) {
+  const isNew = !existing;
+  const t = meta.types.find((x) => x.type === type);
+  let obj = JSON.parse(JSON.stringify(existing || t.template));
+  obj.type = type;
+  for (const k of ["created_at", "updated_at", "$schema"]) delete obj[k];
+  obj.alerts = obj.alerts || {};
+  for (const a of meta.alerts) if (!(a.type in obj.alerts)) obj.alerts[a.type] = a.default;
+  let tab = "form";
+  const err = h("div", { class: "form-error hidden" });
+  const body = h("div", {});
+  const jsonArea = h("textarea", { rows: "24", spellcheck: "false", "aria-label": "JSON" });
+  // prune() drops false: the alert switches are kept as set, or "off" would fall back to the default (on)
+  const clean = () => { const p = prune(obj) || {}; p.alerts = { ...obj.alerts }; return p; };
+  const fields = t.fields.map((f) => ({ k: f.key, label: f.label, type: f.type === "duration" ? "text" : f.type, help: f.help,
+    placeholder: f.placeholder, options: (f.options || []).map((o) => [o, o]), group: f.group }));
+  const groups = [...new Set(fields.map((f) => f.group))];
+  const drawForm = () => fill(body,
+    h("fieldset", {}, h("legend", {}, "Integration"),
+      fieldInput({ k: "id", label: "Name (file name)", create: true, placeholder: "ops-email" }, obj, isNew),
+      fieldInput({ k: "description", label: "Description" }, obj, isNew),
+      fieldInput({ k: "disabled", label: "Disabled (send nothing, keep the settings)", type: "bool" }, obj, isNew),
+      fieldInput({ k: "cooldown", label: "Cooldown", placeholder: "Empty: the alert settings' (" + "15m" + ")" }, obj, isNew)),
+    ...groups.map((g) => h("fieldset", {}, h("legend", {}, g), fields.filter((f) => f.group === g).map((f) => fieldInput(f, obj, isNew)))),
+    h("fieldset", {}, h("legend", {}, "Alerts to send"),
+      meta.alerts.map((a) => h("div", {}, fieldInput({ k: "alerts." + a.type, label: a.label, type: "bool" }, obj, isNew), h("div", { class: "help" }, a.description)))));
+  const tabs = h("div", { class: "tabs", role: "tablist" });
+  const showErr = (m) => { err.textContent = m; err.classList.remove("hidden", "ok"); };
+  const showTab = (x) => {
+    if (x === "json") {
+      jsonArea.value = JSON.stringify(clean(), null, 2);
+      fill(body, jsonArea, h("div", { class: "help" }, "The file as stored. Validated against ", h("a", { href: BASE + "/api/schema/integration.schema.json", target: "_blank", rel: "noopener" }, "the JSON Schema"), " on save."));
+    } else {
+      if (tab === "json") { try { obj = JSON.parse(jsonArea.value || "{}"); } catch (e) { showErr("JSON: " + e.message); return; } }
+      drawForm();
+    }
+    tab = x;
+    for (const b of tabs.children) b.classList.toggle("on", b.dataset.tab === x);
+  };
+  tabs.append(h("button", { "data-tab": "form", class: "on", onclick: () => showTab("form") }, "Form"),
+    h("button", { "data-tab": "json", onclick: () => showTab("json") }, "JSON"));
+  drawForm();
+  const payloadOf = () => {
+    if (tab !== "json") return clean();
+    try { return JSON.parse(jsonArea.value); } catch (e) { showErr("JSON: " + e.message); return undefined; }
+  };
+  const target = () => isNew ? ["POST", "/api/integrations"] : ["PUT", "/api/integrations/" + encodeURIComponent(existing.id)];
+  const save = async () => {
+    err.classList.add("hidden");
+    const p = payloadOf();
+    if (p === undefined) return;
+    try { await api(target()[0], target()[1], p); closeModal(); toast((isNew ? "Created " : "Saved ") + (p.id || existing.id)); route(); }
+    catch (e) { showErr(e.message); }
+  };
+  const test = () => {
+    const p = payloadOf();
+    if (p === undefined) return;
+    const id = isNew ? p.id : existing.id;
+    if (!id) return showErr("Give the integration a name first.");
+    if (isNew) return showErr("Save the integration first, then send a test (or Validate to check the settings).");
+    testIntegration(id, p, type);
+  };
+  modal((isNew ? "Add " : "Edit ") + t.label + (isNew ? " integration" : " " + existing.id), [tabs, err, body],
+    [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"),
+      validateButton(target()[0], target()[1], payloadOf, err),
+      isNew ? null : h("button", { class: "btn", onclick: test }, "Send test"),
+      h("button", { class: "btn primary", onclick: save }, isNew ? "Create" : "Save")]);
+}
+
+function editAlertSettings(v) {
+  const obj = JSON.parse(JSON.stringify(v.settings || {}));
+  delete obj.$schema;
+  const err = h("div", { class: "form-error hidden" });
+  const body = () => prune(obj) || {};
+  modal("Alert settings", [err,
+    fieldInput({ k: "agent_name", label: "Agent name in alerts", placeholder: v.agent_name, help: "Empty: the host name." }, obj, false),
+    fieldInput({ k: "cooldown", label: "Default cooldown", placeholder: v.default_cooldown, help: "The same alert at most once in this time, unless an integration sets its own." }, obj, false),
+    fieldInput({ k: "disabled", label: "Switch every alert off", type: "bool" }, obj, false)],
+  [h("button", { class: "btn subtle", onclick: closeModal }, "Cancel"),
+    validateButton("PUT", "/api/alerts", body, err),
+    h("button", { class: "btn primary", onclick: async () => {
+      try { await api("PUT", "/api/alerts", body()); closeModal(); toast("Alert settings saved"); route(); }
+      catch (e) { err.textContent = e.message; err.classList.remove("hidden", "ok"); }
+    } }, "Save")]);
 }
 
 // pageConfig shows every config the agent runs with as JSON, read-only:

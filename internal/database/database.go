@@ -80,6 +80,25 @@ var migrations = []string{
 	ALTER TABLE logs ADD COLUMN rs_headers TEXT;
 	ALTER TABLE logs ADD COLUMN rs_body BLOB;
 	ALTER TABLE logs ADD COLUMN rs_size INTEGER;`,
+
+	// 3: alerts, queued per integration (SMTP, ...) and kept as history.
+	`CREATE TABLE alerts (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		channel     TEXT    NOT NULL,          -- integration id
+		type        TEXT    NOT NULL,          -- startup | restart | shutdown | health | config_error | dead_letters | test
+		key         TEXT    NOT NULL,          -- the cooldown applies per channel and key
+		severity    TEXT    NOT NULL,
+		title       TEXT    NOT NULL,
+		payload     TEXT    NOT NULL,          -- the alert as JSON
+		status      TEXT    NOT NULL,          -- pending | sent | failed | dropped
+		attempts    INTEGER NOT NULL DEFAULT 0,
+		next_at     INTEGER NOT NULL,
+		last_error  TEXT,
+		created_at  INTEGER NOT NULL,
+		sent_at     INTEGER
+	);
+	CREATE INDEX alerts_due ON alerts(status, next_at);
+	CREATE INDEX alerts_key ON alerts(channel, key, created_at);`,
 }
 
 // DB is the SQLite database.

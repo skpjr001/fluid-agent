@@ -1,0 +1,5 @@
+{
+  "$schema": "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/schema/alerts.schema.json",
+  "agent_name": "prod-mumbai",
+  "cooldown": "15m"
+}

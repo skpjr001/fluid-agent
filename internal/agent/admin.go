@@ -93,6 +93,13 @@ func (a *Admin) Handler() http.Handler {
 	registerCRUD(a, api, webhookResource(a.app))
 	registerCRUD(a, api, profileResource(a.app))
 	registerCRUD(a, api, ingestResource(a.app))
+	registerCRUD(a, api, integrationResource(a.app))
+	route("GET /api/integrations/types", false, a.integrationTypes)
+	route("GET /api/integrations/{id}/check", false, a.checkIntegration)
+	route("POST /api/integrations/{id}/test", true, a.testIntegration)
+	route("GET /api/alerts", false, a.getAlerts)
+	route("PUT /api/alerts", true, a.putAlerts)
+	route("GET /api/alerts/history", false, a.alertHistory)
 
 	route("GET /api/events", false, a.listEvents)
 	route("GET /api/events/{id}", false, a.getEvent)

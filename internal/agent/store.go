@@ -27,6 +27,8 @@ import (
 //	<dir>/webhooks/<id>.json  one webhook per file
 //	<dir>/profiles/<name>.json one /forward profile per file
 //	<dir>/ingest/<id>.json    one callback ingest rule per file
+//	<dir>/integrations/<id>.json one alert channel (SMTP, ...) per file
+//	<dir>/alerts.json         alert settings shared by every channel (optional)
 type Store struct {
 	dir      string
 	snap     atomic.Pointer[snapshot]
@@ -36,17 +38,19 @@ type Store struct {
 }
 
 type snapshot struct {
-	proxy    *ProxyConfig
-	admin    *AdminConfig
-	access   *AccessConfig
-	webhooks map[string]*Webhook
-	profiles map[string]*Profile
-	ingest   []*IngestRule // sorted: priority desc, id asc
-	errors   map[string]string
-	loadedAt time.Time
+	proxy        *ProxyConfig
+	admin        *AdminConfig
+	access       *AccessConfig
+	webhooks     map[string]*Webhook
+	profiles     map[string]*Profile
+	ingest       []*IngestRule // sorted: priority desc, id asc
+	integrations map[string]*Integration
+	alerts       *AlertSettings
+	errors       map[string]string
+	loadedAt     time.Time
 }
 
-var dynamicSubdirs = []string{"webhooks", "profiles", "ingest"}
+var dynamicSubdirs = []string{"webhooks", "profiles", "ingest", "integrations"}
 
 func NewStore(dir string) (*Store, error) {
 	// Missing directories are created by bootstrap; a read-only mount is
@@ -65,16 +69,19 @@ func NewStore(dir string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Proxy() *ProxyConfig           { return s.snap.Load().proxy }
-func (s *Store) Access() *AccessConfig         { return s.snap.Load().access }
-func (s *Store) Admin() *AdminConfig           { return s.snap.Load().admin }
-func (s *Store) Webhook(id string) *Webhook    { return s.snap.Load().webhooks[id] }
-func (s *Store) Webhooks() map[string]*Webhook { return s.snap.Load().webhooks }
-func (s *Store) Profile(n string) *Profile     { return s.snap.Load().profiles[n] }
-func (s *Store) Profiles() map[string]*Profile { return s.snap.Load().profiles }
-func (s *Store) Ingest() []*IngestRule         { return s.snap.Load().ingest }
-func (s *Store) Errors() map[string]string     { return s.snap.Load().errors }
-func (s *Store) LoadedAt() time.Time           { return s.snap.Load().loadedAt }
+func (s *Store) Proxy() *ProxyConfig                   { return s.snap.Load().proxy }
+func (s *Store) Access() *AccessConfig                 { return s.snap.Load().access }
+func (s *Store) Admin() *AdminConfig                   { return s.snap.Load().admin }
+func (s *Store) Webhook(id string) *Webhook            { return s.snap.Load().webhooks[id] }
+func (s *Store) Webhooks() map[string]*Webhook         { return s.snap.Load().webhooks }
+func (s *Store) Profile(n string) *Profile             { return s.snap.Load().profiles[n] }
+func (s *Store) Profiles() map[string]*Profile         { return s.snap.Load().profiles }
+func (s *Store) Ingest() []*IngestRule                 { return s.snap.Load().ingest }
+func (s *Store) Integrations() map[string]*Integration { return s.snap.Load().integrations }
+func (s *Store) Integration(id string) *Integration    { return s.snap.Load().integrations[id] }
+func (s *Store) AlertSettings() *AlertSettings         { return s.snap.Load().alerts }
+func (s *Store) Errors() map[string]string             { return s.snap.Load().errors }
+func (s *Store) LoadedAt() time.Time                   { return s.snap.Load().loadedAt }
 
 // fingerprint = names + sizes + mtimes of every JSON file; cheap change detection.
 func (s *Store) fingerprint() string {
@@ -133,7 +140,7 @@ func (s *Store) reloadLocked(force bool) error {
 // (nil for a pure validation run, e.g. `fluid-agent check`).
 func loadDir(dir string, old *snapshot) *snapshot {
 	next := &snapshot{
-		webhooks: map[string]*Webhook{}, profiles: map[string]*Profile{},
+		webhooks: map[string]*Webhook{}, profiles: map[string]*Profile{}, integrations: map[string]*Integration{},
 		errors: map[string]string{}, loadedAt: time.Now(),
 	}
 	fail := func(path string, err error) { next.errors[path] = err.Error() }
@@ -198,6 +205,26 @@ func loadDir(dir string, old *snapshot) *snapshot {
 		}
 	}
 
+	// alerts.json
+	next.alerts = &AlertSettings{}
+	if old != nil {
+		next.alerts = old.alerts
+	}
+	p = filepath.Join(dir, "alerts.json")
+	var as AlertSettings
+	switch err := readStrict(p, &as); {
+	case os.IsNotExist(err):
+		next.alerts = &AlertSettings{}
+	case err != nil:
+		fail(p, err)
+	default:
+		if err := as.normalize(); err != nil {
+			fail(p, err)
+		} else {
+			next.alerts = &as
+		}
+	}
+
 	// one-object-per-file collections
 	loadEach(dir, "webhooks", fail, func(id, path string) {
 		var w Webhook
@@ -240,6 +267,27 @@ func loadDir(dir string, old *snapshot) *snapshot {
 			return
 		}
 		next.profiles[id] = &pr
+	})
+	loadEach(dir, "integrations", fail, func(id, path string) {
+		var in Integration
+		err := readStrict(path, &in)
+		if err == nil && in.ID == "" {
+			in.ID = id
+		}
+		if err == nil && in.ID != id {
+			err = fmt.Errorf("id %q does not match filename", in.ID)
+		}
+		if err == nil {
+			err = in.normalize()
+		}
+		if err != nil {
+			fail(path, err)
+			if old != nil && old.integrations[id] != nil {
+				next.integrations[id] = old.integrations[id]
+			}
+			return
+		}
+		next.integrations[id] = &in
 	})
 	oldRules := map[string]*IngestRule{}
 	if old != nil {
@@ -364,6 +412,22 @@ func (s *Store) SaveProxy(p *ProxyConfig) error {
 	}
 	p.Schema = config.SchemaBase + "proxy.schema.json"
 	return s.writeFile("proxy.json", p)
+}
+
+func (s *Store) SaveIntegration(in *Integration) error {
+	if err := in.normalize(); err != nil {
+		return invalid(err)
+	}
+	in.Schema = config.SchemaBase + "integration.schema.json"
+	return s.writeFile(filepath.Join("integrations", in.ID+".json"), in)
+}
+
+func (s *Store) SaveAlertSettings(a *AlertSettings) error {
+	if err := a.normalize(); err != nil {
+		return invalid(err)
+	}
+	a.Schema = config.SchemaBase + "alerts.schema.json"
+	return s.writeFile("alerts.json", a)
 }
 
 // SaveAccess writes access.json. The admin list is file-only: callers must

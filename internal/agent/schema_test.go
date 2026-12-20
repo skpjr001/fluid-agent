@@ -124,13 +124,15 @@ func compareSchema(t *testing.T, path string, root, node jsonSchema, typ reflect
 
 func TestSchemasMatchStructs(t *testing.T) {
 	for file, v := range map[string]any{
-		"config.schema.json":  config.StaticConfig{},
-		"proxy.schema.json":   ProxyConfig{},
-		"admin.schema.json":   AdminConfig{},
-		"access.schema.json":  AccessConfig{},
-		"webhook.schema.json": Webhook{},
-		"ingest.schema.json":  IngestRule{},
-		"profile.schema.json": Profile{},
+		"config.schema.json":      config.StaticConfig{},
+		"proxy.schema.json":       ProxyConfig{},
+		"admin.schema.json":       AdminConfig{},
+		"access.schema.json":      AccessConfig{},
+		"webhook.schema.json":     Webhook{},
+		"ingest.schema.json":      IngestRule{},
+		"profile.schema.json":     Profile{},
+		"integration.schema.json": Integration{},
+		"alerts.schema.json":      AlertSettings{},
 	} {
 		s := loadSchema(t, file)
 		if s["$schema"] != "https://json-schema.org/draft/2020-12/schema" || s["$id"] != config.SchemaBase+file {
@@ -175,5 +177,30 @@ func TestSavedFilesCarrySchema(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(ta.dir, "webhooks", "w1.json"))
 	if !strings.Contains(string(b), `"$schema": "`+config.SchemaBase+`webhook.schema.json"`) {
 		t.Fatalf("saved file lacks $schema:\n%s", b)
+	}
+}
+
+// The alert types are defined once (alerttypes.go); the schema's list of
+// switchable alerts and of channel types must follow them.
+func TestIntegrationSchemaFollowsAlertTypes(t *testing.T) {
+	s := loadSchema(t, "integration.schema.json")
+	props := s["properties"].(map[string]any)
+	var got []string
+	for _, v := range props["alerts"].(map[string]any)["propertyNames"].(map[string]any)["enum"].([]any) {
+		got = append(got, v.(string))
+	}
+	if want := alertNames(); !reflect.DeepEqual(got, want) {
+		t.Errorf("integration.schema.json alerts enum %v, alerttypes.go has %v", got, want)
+	}
+	var types []string
+	for _, v := range props["type"].(map[string]any)["enum"].([]any) {
+		types = append(types, v.(string))
+	}
+	var want []string
+	for _, k := range channelTypes {
+		want = append(want, k.Type)
+	}
+	if !reflect.DeepEqual(types, want) {
+		t.Errorf("integration.schema.json type enum %v, channelTypes has %v", types, want)
 	}
 }

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/schema/alerts.schema.json",
+  "title": "fluid-agent alert settings",
+  "description": "<dynamic_dir>/alerts.json — settings shared by every alert channel (optional).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of the JSON Schema for editor validation."
+    },
+    "agent_name": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "The name alerts carry; default: the host name."
+    },
+    "disabled": {
+      "type": "boolean",
+      "description": "Master switch: send no alert at all."
+    },
+    "cooldown": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "Default cooldown for integrations; default 15m."
+    }
+  }
+}

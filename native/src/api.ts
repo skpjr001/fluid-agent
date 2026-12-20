@@ -273,7 +273,84 @@ export interface HealthReport {
   draining: boolean;
   database: { ok: boolean; ms: number; error?: string };
   listeners: ListenerHealth[];
+  /** Alert channels' last connection checks (v0.6.10+); they never make the agent unhealthy. */
+  integrations?: IntegrationHealth[];
   checked_at: string;
+}
+
+// ---------------------------------------------------------------- alerts & integrations
+// The channel types, their fields and the alert types come from the agent
+// (GET /api/integrations/types): the app hard-codes none of them.
+
+export interface IntegrationHealth {
+  id: string;
+  type: string;
+  ok: boolean;
+  checked: boolean;
+  checked_at?: string;
+  ms: number;
+  error?: string;
+  steps?: Step[];
+  last_sent_at?: string;
+  last_error?: string;
+}
+export interface Step {
+  name: string;
+  ok: boolean;
+  ms: number;
+  detail?: string;
+  error?: string;
+}
+export interface FieldDef {
+  key: string;
+  label: string;
+  type: "text" | "number" | "select" | "secret" | "list" | "duration" | "endpoints";
+  group: string;
+  options?: string[];
+  help?: string;
+  placeholder?: string;
+}
+export interface ChannelType {
+  type: string;
+  label: string;
+  fields: FieldDef[];
+  template: Record<string, unknown>;
+}
+export interface AlertInfo {
+  type: string;
+  label: string;
+  description: string;
+  default: boolean;
+  severity: "info" | "ok" | "warning" | "critical";
+}
+export interface Integration {
+  id: string;
+  type: string;
+  description?: string;
+  disabled?: boolean;
+  alerts?: Record<string, boolean>;
+  cooldown?: string;
+  [settings: string]: unknown;
+}
+export interface AlertsView {
+  settings: { agent_name?: string; disabled?: boolean; cooldown?: string };
+  agent_name: string;
+  cooldown: string;
+  default_cooldown: string;
+  alerts: AlertInfo[];
+  integrations: number;
+}
+export interface AlertRecord {
+  id: number;
+  integration: string;
+  type: string;
+  severity: string;
+  title: string;
+  status: "pending" | "sent" | "failed" | "dropped";
+  attempts: number;
+  last_error?: string;
+  created_at: string;
+  sent_at?: string;
 }
 
 /** A GET whose answer is text (CSV), with the same errors as `call`. */
@@ -361,6 +438,22 @@ export const api = {
   access: (a: Agent) => call<AccessView>(a, "GET", "/api/access"),
   routes: (a: Agent, q: ListQuery = {}) => api.page<RouteAccess>(a, "routes", q),
   putAccess: (a: Agent, proxy: string[], check?: boolean) => call<AccessView>(a, "PUT", "/api/access" + dry(check), { proxy }),
+
+  integrationTypes: (a: Agent) => call<{ types: ChannelType[]; alerts: AlertInfo[] }>(a, "GET", "/api/integrations/types"),
+  integrations: (a: Agent) => call<Page<Integration>>(a, "GET", "/api/integrations?limit=500"),
+  saveIntegration: (a: Agent, obj: unknown, id: string | null, check?: boolean) =>
+    id === null
+      ? call<Integration>(a, "POST", "/api/integrations" + dry(check), obj)
+      : call<Integration>(a, "PUT", `/api/integrations/${encodeURIComponent(id)}` + dry(check), obj),
+  deleteIntegration: (a: Agent, id: string) => call<void>(a, "DELETE", `/api/integrations/${encodeURIComponent(id)}`),
+  /** Connects and authenticates with the saved settings; sends nothing. */
+  checkIntegration: (a: Agent, id: string) => call<IntegrationHealth>(a, "GET", `/api/integrations/${encodeURIComponent(id)}/check`),
+  /** Sends a test alert, to `to` only if given, with unsaved settings if given. */
+  testIntegration: (a: Agent, id: string, to?: string, config?: unknown) =>
+    call<{ ok: boolean; steps: Step[] }>(a, "POST", `/api/integrations/${encodeURIComponent(id)}/test`, { ...(to ? { to } : {}), ...(config ? { config } : {}) }),
+  alerts: (a: Agent) => call<AlertsView>(a, "GET", "/api/alerts"),
+  putAlerts: (a: Agent, s: AlertsView["settings"], check?: boolean) => call<AlertsView>(a, "PUT", "/api/alerts" + dry(check), s),
+  alertHistory: (a: Agent) => call<{ items: AlertRecord[] }>(a, "GET", "/api/alerts/history?limit=30"),
 
   /** Every config the agent runs with, secrets masked (read-only). */
   config: (a: Agent) => call<ConfigView>(a, "GET", "/api/config"),

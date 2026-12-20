@@ -66,6 +66,12 @@ func (a *Admin) getConfig(w http.ResponseWriter, r *http.Request) {
 		files[filepath.ToSlash(filepath.Join("ingest", it.ID+".json"))] = masked(ir, it, role)
 	}
 
+	files["alerts.json"] = snap.alerts
+	inr := integrationResource(a.app)
+	for id, it := range snap.integrations {
+		files[filepath.ToSlash(filepath.Join("integrations", id+".json"))] = masked(inr, it, role)
+	}
+
 	errs := snap.errors
 	if errs == nil {
 		errs = map[string]string{}

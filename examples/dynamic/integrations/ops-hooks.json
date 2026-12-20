@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/schema/integration.schema.json",
+  "id": "ops-hooks",
+  "type": "webhook",
+  "description": "Alerts to the incident tool and the team chat",
+  "alerts": {
+    "startup": false,
+    "restart": true,
+    "shutdown": true,
+    "health": true,
+    "config_error": true,
+    "dead_letters": true
+  },
+  "webhook": {
+    "endpoints": [
+      { "url": "https://incidents.example.com/api/fluid-agent", "authorization": "Bearer replace-me" },
+      { "url": "https://chat.example.com/hooks/ops" }
+    ],
+    "timeout": "10s"
+  }
+}

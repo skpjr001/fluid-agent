@@ -31,7 +31,11 @@ type HealthReport struct {
 	Draining  bool             `json:"draining"`
 	Database  DatabaseHealth   `json:"database"`
 	Listeners []ListenerHealth `json:"listeners"`
-	CheckedAt time.Time        `json:"checked_at"`
+	// Integrations are the alert channels' last connection checks. They do
+	// not count towards healthy: a mail server being down does not make the
+	// agent unhealthy.
+	Integrations []IntegrationHealth `json:"integrations"`
+	CheckedAt    time.Time           `json:"checked_at"`
 }
 
 type DatabaseHealth struct {
@@ -102,5 +106,7 @@ func (app *App) checkHealth(ctx context.Context) HealthReport {
 }
 
 func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.app.checkHealth(r.Context()))
+	rep := a.app.checkHealth(r.Context())
+	rep.Integrations = a.app.alerts.Health()
+	writeJSON(w, http.StatusOK, rep)
 }

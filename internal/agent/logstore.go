@@ -616,5 +616,11 @@ func Prune(ctx context.Context, db *database.DB, retention time.Duration) (int64
 		return total, err
 	}
 	n, _ = res.RowsAffected()
+	total += n
+	res, err = db.ExecContext(ctx, `DELETE FROM alerts WHERE created_at < ? AND status != 'pending'`, cutoff)
+	if err != nil {
+		return total, err
+	}
+	n, _ = res.RowsAffected()
 	return total + n, nil
 }

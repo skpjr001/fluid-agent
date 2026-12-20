@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/schema/integration.schema.json",
+  "title": "fluid-agent integration (alert channel)",
+  "description": "<dynamic_dir>/integrations/<id>.json — one alert channel. The alert core decides what happened; the channel sends it. Alert types: internal/agent/alerttypes.go.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of the JSON Schema for editor validation."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "description": "Lowercase identifier: letters, digits, - and _, max 64."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "smtp",
+        "webhook"
+      ],
+      "description": "The medium. Its settings go in the property of the same name."
+    },
+    "description": {
+      "type": "string",
+      "description": "Free text."
+    },
+    "disabled": {
+      "type": "boolean",
+      "description": "Send nothing; keep the settings."
+    },
+    "alerts": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "startup",
+          "restart",
+          "shutdown",
+          "health",
+          "config_error",
+          "dead_letters"
+        ]
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "Which alerts this channel sends. A type left out uses its default (every one is on)."
+    },
+    "cooldown": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+      "description": "The same alert (type and subject) at most once per cooldown; empty uses alerts.json's (default 15m)."
+    },
+    "smtp": {
+      "$ref": "#/$defs/smtp"
+    },
+    "webhook": {
+      "$ref": "#/$defs/webhook"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Set by the agent."
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Set by the agent."
+    }
+  },
+  "$defs": {
+    "smtp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ],
+      "description": "Email over SMTP.",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "Mail server host name or IP, without scheme or port."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Default: 587 (starttls), 465 (tls), 25 (none)."
+        },
+        "security": {
+          "type": "string",
+          "enum": [
+            "starttls",
+            "tls",
+            "none"
+          ],
+          "description": "starttls (default), tls (implicit, port 465), or none (local relay, no password)."
+        },
+        "username": {
+          "type": "string",
+          "description": "Empty: no authentication."
+        },
+        "password": {
+          "type": "string",
+          "description": "Write-only over the API."
+        },
+        "password_env": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Environment variable holding the password, instead of password."
+        },
+        "from_name": {
+          "type": "string",
+          "description": "Sender name; default \"Fluid Agent\"."
+        },
+        "from_email": {
+          "type": "string",
+          "format": "email",
+          "description": "Sender address; default: username, when it is an address."
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "email",
+            "description": "A plain email address."
+          }
+        },
+        "cc": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "email",
+            "description": "A plain email address."
+          }
+        },
+        "bcc": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "email",
+            "description": "A plain email address."
+          },
+          "description": "Never written into the message."
+        },
+        "subject_prefix": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Default: [fluid-agent <agent name>]."
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Per connection; default 10s, 1s to 1m."
+        },
+        "ca_file": {
+          "type": "string",
+          "description": "PEM roots for a mail server with a private certificate."
+        }
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "endpoints"
+      ],
+      "description": "Alerts POSTed as JSON to other systems.",
+      "properties": {
+        "endpoints": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/endpoint"
+          },
+          "description": "Every alert is POSTed to each URL."
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Per request; default 10s, 1s to 1m."
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^/@\\s]+(/\\S*)?$",
+          "description": "Absolute http(s) URL without credentials."
+        },
+        "authorization": {
+          "type": "string",
+          "description": "Optional Authorization header value, e.g. \"Bearer abc\". Write-only over the API."
+        }
+      }
+    }
+  }
+}

@@ -35,7 +35,7 @@ e2e/run.sh    # end to end: the app against a real agent in Podman (below)
 
 ### End-to-end tests
 
-`e2e/run.sh` builds the agent's image from the repository's Dockerfile with Podman, runs it with its console on a free loopback port and a generated editor token, reads the viewer token the agent wrote, and runs `e2e/agent.test.tsx` against it over the real network: adding the agent, a refused token, an unreachable agent, the menu's shortcuts, creating a proxy client and reading it back, a viewer's read-only console, and the phone layout. It removes the container afterwards (`KEEP=1` leaves it running). Without an agent (a plain `nsh test`) those tests are skipped.
+`e2e/run.sh` builds the agent's image from the repository's Dockerfile with Podman, runs it with its console on a free loopback port and a generated editor token, reads the viewer token the agent wrote, and runs `e2e/agent.test.tsx` against it over the real network: adding the agent, a refused token, an unreachable agent, the menu's shortcuts, creating a proxy client and reading it back, a viewer's read-only console, the phone layout, and an email integration created in the app sending a real test email. For that one it runs [Mailpit](https://mailpit.axllent.org) beside the agent on a private Podman network. After the tests it reads Mailpit's inbox: From, To and Cc are checked, the Bcc copy must arrive, and Bcc must not appear in the agent's headers. It removes the containers and the network afterwards (`KEEP=1` leaves them running). Without an agent (a plain `nsh test`) those tests are skipped.
 
 ```sh
 e2e/run.sh                     # headless, every platform the app runs on

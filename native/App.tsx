@@ -14,6 +14,7 @@ import { Resources } from "./src/screens/Resources";
 import { Settings } from "./src/screens/Settings";
 import { System } from "./src/screens/System";
 import { ConfigJson } from "./src/screens/ConfigJson";
+import { Alerts } from "./src/screens/Alerts";
 import { Deliveries, Events } from "./src/screens/Traffic";
 import { MobileApp } from "./src/mobile";
 import { Sidebar, TopBar } from "./src/Sidebar";
@@ -49,6 +50,8 @@ function Content() {
       return <Access agent={a} />;
     case "system":
       return <System agent={a} />;
+    case "alerts":
+      return <Alerts agent={a} />;
     case "config":
       return <ConfigJson agent={a} />;
   }

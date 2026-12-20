@@ -194,3 +194,42 @@ nativeOnly("the native window: glass sidebar on the system backdrop, light and d
   // the window reports itself as the platform has it
   expect(app.window("main").state()?.visible ?? true).toBe(true);
 });
+
+live("an email integration made in the app sends a real test email (run.sh checks Mailpit)", async () => {
+  const app = await desktop(saved(agent.editor));
+  await app.waitFor("nav-agent-e2e");
+  await app.press("nav-agent-e2e");
+  await app.press("nav-alerts");
+  await app.waitFor("integration-add", WAIT);
+  await app.press("integration-add");
+  await app.press("integration-type-smtp");
+  await app.press("JSON");
+  const [host, port] = agent.smtp.split(":");
+  const config = {
+    id: "e2e-mail",
+    type: "smtp",
+    description: "Mailpit",
+    smtp: { host, port: Number(port), security: "none", from_name: "Fluid E2E", from_email: "agent@e2e.test", to: ["ops@e2e.test"], cc: ["lead@e2e.test"], bcc: ["audit@e2e.test"] },
+  };
+  await app.clear("integration-json");
+  await app.type("integration-json", JSON.stringify(config));
+  await app.press("integration-validate");
+  await app.waitFor("integration-valid", WAIT);
+  await app.press("integration-save");
+  await app.waitFor("integration-e2e-mail", WAIT);
+
+  await app.press("integration-check-e2e-mail");
+  await app.waitFor("step-ehlo", WAIT);
+  await app.press("check-close");
+
+  await app.press("integration-test-e2e-mail");
+  await app.press("test-send");
+  await app.waitFor("test-result", WAIT);
+  expect(app.texts()).toContain("Test sent: check the inbox.");
+
+  // e2e/run.sh then reads Mailpit's inbox: From, To, Cc, the Bcc copy and no Bcc header
+  await app.press("Close");
+  app.onDialog(() => "Delete");
+  await app.press("integration-delete-e2e-mail");
+  await app.waitFor("Deleted e2e-mail", WAIT);
+});

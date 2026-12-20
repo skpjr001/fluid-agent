@@ -18,6 +18,7 @@ export type Section =
   | "proxy"
   | "access"
   | "system"
+  | "alerts"
   | "config";
 
 const GROUP: Record<Section, keyof typeof T.groups> = {
@@ -31,6 +32,7 @@ const GROUP: Record<Section, keyof typeof T.groups> = {
   proxy: "Configuration",
   access: "Configuration",
   system: "Agent",
+  alerts: "Agent",
   config: "Agent",
 };
 export const SECTIONS: { key: Section; label: string; group: keyof typeof T.groups }[] = (Object.keys(GROUP) as Section[]).map((key) => ({
@@ -60,6 +62,7 @@ export function failingChecks(h: Health): string[] {
   // a malformed report (a proxy's error page, an odd agent) counts as no checks
   const out = (Array.isArray(c.listeners) ? c.listeners : []).filter((l) => !l.live || !l.ready).map((l) => l.name);
   if (c.database && !c.database.ok) out.push("database");
+  for (const i of Array.isArray(c.integrations) ? c.integrations : []) if (i.checked && !i.ok) out.push(`integration-${i.id}`);
   return out;
 }
 

@@ -58,6 +58,7 @@ type App struct {
 	tracing bool
 	env     hostEnv
 	notes   []DeployNote
+	alerts  *Alerter
 	cfgPath string // config.json as given on the command line (absolute)
 
 	draining  atomic.Bool       // shutting down: /readyz answers 503
@@ -201,6 +202,9 @@ func NewApp(ctx context.Context, cfg *config.StaticConfig) (*App, error) {
 			res = "error"
 		}
 		app.metrics.Inc("fluid_config_reloads_total", "result", res)
+		if app.alerts != nil && app.alerts.started.Load() {
+			app.alerts.configChanged()
+		}
 	}
 	app.store = store
 	app.guard = &netguard.Guard{Policy: func() (bool, []netip.Prefix) {
@@ -212,6 +216,7 @@ func NewApp(ctx context.Context, cfg *config.StaticConfig) (*App, error) {
 	app.proxy = NewForwardProxy(app)
 	app.inbound = NewInbound(app)
 	app.admin = &Admin{app: app}
+	app.alerts = newAlerter(app)
 
 	app.metrics.Gauge("fluid_active_tunnels", "Open CONNECT tunnels.", func() float64 { return float64(app.proxy.tunnels.Load()) })
 	app.metrics.Gauge("fluid_log_rows_dropped", "Log rows dropped because the write queue was full.", func() float64 { return float64(app.sink.Dropped()) })
@@ -261,7 +266,9 @@ func (app *App) Serve(ctx context.Context) error {
 	bg, cancelBG := context.WithCancel(context.Background())
 	var bgWG sync.WaitGroup
 	stopWatch := make(chan struct{})
-	bgWG.Add(3)
+	app.alerts.prepare() // before anything can fail: was the last stop clean?
+	bgWG.Add(4)
+	go func() { defer bgWG.Done(); app.alerts.Run(bg) }()
 	go func() { defer bgWG.Done(); app.store.Watch(cfg.ReloadInterval.D(), stopWatch) }()
 	go func() { defer bgWG.Done(); app.outbox.Run(bg) }()
 	go func() { defer bgWG.Done(); app.housekeeping(bg) }()
@@ -284,6 +291,7 @@ func (app *App) Serve(ctx context.Context) error {
 	}
 	slog.Info("fluid-agent started", "kind", "system", "version", version)
 	close(app.listening)
+	app.alerts.startedUp()
 	app.hooks.Start(ctx, "after_startup", app.hooks.AfterStartup)
 
 	select {
@@ -344,6 +352,8 @@ func (app *App) shutdown(running []runningServer, stopWatch chan struct{}, cance
 		"timeout", timeout.String(), "delay", delay.String(), "open_tunnels", app.proxy.tunnels.Load(),
 		"deliveries_in_flight", app.outbox.Counts(context.Background())["inflight"])
 	hookDone := app.hooks.Start(context.Background(), "before_shutdown", app.hooks.BeforeShutdown)
+	alertDone := make(chan struct{})
+	go func() { defer close(alertDone); app.alerts.shutdown("a stop signal", min(5*time.Second, timeout)) }()
 	if delay > 0 {
 		slog.Info("readiness now fails; still serving during shutdown_delay", "kind", "system", "delay", delay.String())
 		time.Sleep(delay)
@@ -394,6 +404,8 @@ func (app *App) shutdown(running []runningServer, stopWatch chan struct{}, cance
 	tcancel()
 	slog.Info("shutdown complete", "kind", "system", "took", time.Since(start).Round(time.Millisecond).String())
 	app.hooks.Run(context.Background(), "after_shutdown", app.hooks.AfterShutdown)
+	<-alertDone
+	app.alerts.stopped() // clean: the next start is not a restart
 	app.sink.Close()
 	app.db.Close()
 }

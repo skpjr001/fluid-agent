@@ -131,6 +131,8 @@ dynamic/
   webhooks/<id>.json            one webhook per file                                       (webhook.schema.json)
   ingest/<id>.json              one callback ingest rule per file                          (ingest.schema.json)
   profiles/<name>.json          one /forward profile per file                              (profile.schema.json)
+  alerts.json                   alert settings: agent name, cooldown, master switch         (alerts.schema.json)
+  integrations/<id>.json        one alert channel per file: email (SMTP) or webhook         (integration.schema.json)
 ```
 
 * A file that fails validation is reported (`fluid-agent check`, the Status page, `fluid_config_errors` metric) and **the previous good version keeps running**.
@@ -336,7 +338,7 @@ The columns are the ones the console shows: events `id ts source route method pa
 
 ## Console and API
 
-The console is a plain-JS single page embedded in the binary (no build step, strict CSP). It has Overview, Events (body, headers and deliveries in a side panel), Deliveries (list + Kanban board with dead-letter retry), Logs, Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access (IP allowlists with an address tester), Status and Configuration (JSON) pages, with live updates over Server-Sent Events.
+The console is a plain-JS single page embedded in the binary (no build step, strict CSP). It has Overview, Events (body, headers and deliveries in a side panel), Deliveries (list + Kanban board with dead-letter retry), Logs, Webhooks, Ingest rules, Forward profiles, Proxy & clients, Access (IP allowlists with an address tester), Alerts & integrations, Status and Configuration (JSON) pages, with live updates over Server-Sent Events.
 
 * **Viewer** tokens can read everything; secrets are masked and `add_headers` values hidden.
 * **Editor** tokens can also create, edit and delete webhooks, ingest rules, profiles, proxy rules and clients, and retry deliveries. Secrets are write-only: sending the mask `********` back keeps the stored value.
@@ -395,6 +397,75 @@ To run your own code around startup and shutdown, fill in the blocks in [`cmd/fl
 | `AfterShutdown` | listeners closed and deliveries settled, before logs are flushed and the database closes | exit, at most `Timeout` |
 
 Hooks cannot break startup or graceful shutdown. An error or a panic is logged (`hook failed; carrying on`) and the agent continues. A hook still running at `Timeout` (default `10s`, set per build in `hooks.go`) gets its `ctx` cancelled and is left behind while the agent carries on, so watch `ctx` in slow work. Each run is logged with how long it took; `log/slog` output from a hook reaches stdout and the console's Logs page. Keep `Timeout` plus `shutdown_timeout` below your container's stop grace period.
+
+## Alerts and integrations
+
+The agent tells you when something happens, through **integrations**: one file per channel in `dynamic/integrations/<id>.json`, each with a `type`. Today there are two types: `smtp` (email) and `webhook` (JSON POSTed to other systems). Each integration chooses its own alerts. The console's and the app's **Alerts & integrations** pages add, edit, validate, check, test and delete integrations. They draw their forms from `GET /api/integrations/types`, so a new channel type needs no new console or app.
+
+| Alert | When | Severity |
+|---|---|---|
+| `startup` | the agent has started and every listener answers | info |
+| `restart` | it started again after it stopped without a clean shutdown (a crash, a kill, a power cut): says how long it was down and its last warnings | warning |
+| `shutdown` | a clean stop has begun (sent before the database closes) | warning |
+| `health` | a listener or the database failed `/api/health` twice in a row (about two minutes), and again when it recovers | critical / ok |
+| `config_error` | a dynamic file failed validation (the previous good version keeps running) | warning |
+| `dead_letters` | a delivery gave up after its last retry, at most once per route per cooldown | critical |
+
+These names are the one list in [`internal/agent/alerttypes.go`](internal/agent/alerttypes.go): the schema, the API, the console and the app all follow it, and a test fails if they don't. An integration sends every alert unless its `alerts` map switches one off.
+
+* **Cooldown.** The same alert (type and subject) goes at most once per `cooldown`: 15m by default, set in `alerts.json` and optionally per integration.
+* **Delivery.** Alerts are queued in the database and sent in the background: retried with backoff for up to 24 hours (12 attempts), and kept in the alert history (`GET /api/alerts/history`). A failing integration doesn't block the others.
+* **A stopped agent can't send anything.** A crash is reported when the agent starts again: it writes a heartbeat file next to the database every 30s and removes it on a clean shutdown, so a leftover file means the last run did not end cleanly. While the agent is down, the Fluid Agent app shows it as unreachable.
+* **Master switch.** `"disabled": true` in `alerts.json` stops every alert without touching the integrations.
+
+### Email (SMTP)
+
+```json
+{ "id": "ops-email", "type": "smtp",
+  "smtp": { "host": "smtp.example.com", "security": "starttls", "username": "alerts@example.com",
+            "password_env": "FLUID_SMTP_PASSWORD", "from_name": "Fluid Agent", "from_email": "alerts@example.com",
+            "to": ["ops@example.com"], "cc": ["lead@example.com"], "bcc": ["audit@example.com"] } }
+```
+
+* `security` is `starttls` (default, port 587), `tls` (implicit, port 465) or `none` (port 25, which refuses a username so no password is ever sent in clear). `ca_file` trusts a private CA.
+* The password goes in the file as `password` (masked in every API answer, write-only like every secret) or in an environment variable named by `password_env`.
+* `from_name` defaults to `Fluid Agent`; `from_email` defaults to the username when it is an address. To, Cc and Bcc take up to 50 addresses together. Bcc addresses receive the email but never appear in its headers.
+* Emails have a plain-text and an HTML part, a subject like `[fluid-agent prod-mumbai] Restarted after a crash`, and `Auto-Submitted`, `X-Fluid-Alert` and `X-Fluid-Severity` headers for mail rules.
+
+### Webhook
+
+```json
+{ "id": "ops-hooks", "type": "webhook",
+  "webhook": { "endpoints": [ { "url": "https://incidents.example.com/api/fluid", "authorization": "Bearer …" },
+                              { "url": "https://chat.example.com/hooks/ops" } ] } }
+```
+
+Every alert is POSTed as JSON to each endpoint (up to 20), with that endpoint's `Authorization` header if one is set:
+
+```json
+{ "id": "5f0c…", "source": "fluid-agent", "version": "v0.6.10", "type": "restart", "severity": "warning",
+  "key": "restart", "title": "Restarted after a crash", "summary": "…", "details": [["Down for", "3m12s"], …],
+  "agent": "prod-mumbai", "at": "2026-12-20T10:00:00Z" }
+```
+
+* A `2xx` answer is success. If any endpoint fails, the alert is retried to every endpoint. `id` and the `X-Fluid-Alert-Id` header stay the same across retries, so a receiver can drop duplicates.
+* Redirects are not followed, so an `Authorization` header never goes to a host you didn't configure.
+* Authorization headers are masked like every secret, and a masked one is kept **by URL**. Reordering endpoints is safe. Change an endpoint's URL and you must type its header again.
+* Check connection opens TCP (and TLS for `https`) to each URL and sends nothing. Send test posts a `test` alert to every endpoint.
+
+### API
+
+```bash
+curl -H "$A" $API/integrations/types                     # channel types, their fields, and the alert types
+curl -H "$A" -X POST "$API/integrations?dry_run" -d @ops-email.json   # validate only
+curl -H "$A" -X POST $API/integrations -d @ops-email.json
+curl -H "$A" $API/integrations/ops-email/check           # connect and log in, send nothing (viewer or editor)
+curl -H "$A" -X POST $API/integrations/ops-email/test -d '{"to":"me@example.com"}'  # editor; one test per 10s
+curl -H "$A" -X PUT $API/alerts -d '{"agent_name":"prod-mumbai","cooldown":"30m"}'
+curl -H "$A" "$API/alerts/history?limit=50"
+```
+
+`/test` takes `"config"` to try settings before you save them. Every check and test answers step by step (connect, tls, ehlo, auth, rcpt, data; or each POST). `GET /api/health` lists each integration's last check (every 5 minutes); a failing one is shown, but it never makes the agent unhealthy.
 
 ## Tracing
 

@@ -6,13 +6,12 @@ import { signal, Text, View } from "nsh";
 import { Switch } from "nsh/base";
 import { type Agent, api, RESOURCE_ID, type ResourceKind } from "../api";
 import { attempt, loader } from "../load";
-import { type FormField, RESOURCE_FIELDS, T, TEMPLATES } from "../constants";
+import { type FormField, MASK, RESOURCE_FIELDS, T, TEMPLATES } from "../constants";
 import { type Col, ListBar, listState, Pager } from "../list";
 import { canEdit, go, type Preset, type Section, takePreset } from "../store";
 import { type Action, Actions, Badge, Btn, Chevron, Choice, Code, compact, confirm, copy, copyAction, Empty, ErrorBox, Field, flash, fmtTime, jsonAction, KV, listBox, Modal, openAction, openLink, PageHeader, rowBox, Segmented, ShareButton, shareActions } from "../ui";
 
 type Item = Record<string, unknown>;
-const MASK = "********";
 const R = T.resources;
 
 const statusFilter: [string, string][] = [
@@ -311,8 +310,8 @@ function Detail(props: { agent: Agent; kind: ResourceKind; item: Item; onClose: 
 
 // ---------------------------------------------------------------- the editor
 
-const getPath = (o: Item, path: string): unknown => path.split(".").reduce<unknown>((a, k) => (a == null ? undefined : (a as Item)[k]), o);
-function setPath(o: Item, path: string, v: unknown) {
+export const getPath = (o: Item, path: string): unknown => path.split(".").reduce<unknown>((a, k) => (a == null ? undefined : (a as Item)[k]), o);
+export function setPath(o: Item, path: string, v: unknown) {
   const ks = path.split(".");
   let cur = o;
   for (const k of ks.slice(0, -1)) {
@@ -452,7 +451,7 @@ function Editor(props: { agent: Agent; kind: ResourceKind; item: Item | null; on
 }
 
 /** One form field, as the console's fieldInput. */
-function FormInput(props: { f: FormField; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
+export function FormInput(props: { f: FormField; value: unknown; disabled: boolean; onChange: (v: unknown) => void }) {
   const f = props.f;
   const v = props.value;
   const id = `field-${f.k}`;

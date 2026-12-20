@@ -9,6 +9,7 @@ import clock from "../assets/icons/clock.svg";
 import cross from "../assets/icons/cross.svg";
 import icAccess from "../assets/icons/access.svg";
 import icConfig from "../assets/icons/config.svg";
+import icAlerts from "../assets/icons/bell.svg";
 import icDeliveries from "../assets/icons/deliveries.svg";
 import icEvents from "../assets/icons/events.svg";
 import icIngest from "../assets/icons/ingest.svg";
@@ -80,6 +81,7 @@ export const SECTION_ICON: Record<Section, IconAsset> = {
   proxy: icProxy,
   access: icAccess,
   system: icSystem,
+  alerts: icAlerts,
   config: icConfig,
 };
 

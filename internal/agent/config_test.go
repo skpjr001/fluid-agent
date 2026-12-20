@@ -57,7 +57,8 @@ func TestExampleConfigsAreValid(t *testing.T) {
 	if len(snap.errors) != 0 {
 		t.Fatalf("examples/dynamic has invalid files: %v", snap.errors)
 	}
-	if len(snap.webhooks) == 0 || len(snap.ingest) == 0 || len(snap.profiles) == 0 || len(snap.proxy.Clients) == 0 || len(snap.admin.Tokens) == 0 {
+	if len(snap.webhooks) == 0 || len(snap.ingest) == 0 || len(snap.profiles) == 0 || len(snap.proxy.Clients) == 0 || len(snap.admin.Tokens) == 0 ||
+		len(snap.integrations) == 0 || snap.alerts.AgentName == "" {
 		t.Fatal("examples should include every kind of dynamic file")
 	}
 	for _, f := range []string{repoFile("examples/config.example.json"), repoFile("examples/config.docker.json")} {
