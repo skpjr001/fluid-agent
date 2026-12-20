@@ -22,9 +22,11 @@ FA_VERSION="latest"       # release tag, or "latest"
 MODE="release"         # release: verified release binary in a small image; source: build from git
 ASSUME_YES=0
 WITH_GO=""             # yes | no | "" (ask)
-STORAGE=""             # volume | bind | "" (ask)
+STORAGE=""             # volume | bind | "" (ask): either way one folder, /app in the container
 DATA_PATH=""           # host directory base for bind mounts
 DEFAULT_DATA_PATH="/fluid/agent"   # default for --storage bind: one folder with config.json, data/, dynamic/
+VOLUME="fluid-agent"               # --storage volume: the one volume, mounted at /app
+LEGACY_VOLUMES="fluid-agent-data fluid-agent-dynamic"   # installs before the single folder (data/ and dynamic/ apart)
 EXPOSE_PROXY="" EXPOSE_WEBHOOK="" EXPOSE_UI=""      # no | PORT | IP:PORT | "" (ask)
 ALLOW_PROXY="" ALLOW_UI=""                          # comma-separated allowlists, "" = ask/keep
 NETWORKS=""            # extra Docker networks, comma separated; "none" = only the default one; "" = ask/keep
@@ -48,7 +50,7 @@ Usage: sudo bash install.sh [options]
   --dir PATH               install directory (default $DIR)
   --version TAG            release to install, e.g. v0.4.0 (default: latest)
   --source                 build the image from the git repository instead of the release binary
-  --storage volume|bind    keep data in Docker volumes (default) or host directories
+  --storage volume|bind    keep /app (config.json, data/, dynamic/) in the Docker volume fluid-agent (default) or a host directory
   --data-path PATH         the one folder for --storage bind, mounted at /app: config.json, data/, dynamic/ (default /fluid/agent)
   --expose-proxy  no|PORT|IP:PORT   publish the forward proxy (container 8080)
   --expose-webhook no|PORT|IP:PORT  publish the webhook/ingest listener (container 8081)
@@ -147,6 +149,7 @@ if [ "$UNINSTALL" = 1 ]; then
     [ "${PREV_STORAGE:-}" = bind ] && [ -n "${PREV_DATA_PATH:-}" ] && where="$DIR and $PREV_DATA_PATH"
     yesno "Delete ALL data (database, dynamic config, volumes) in $where? This cannot be undone." n || die "aborted"
     compose down --volumes --rmi local || true
+    for v in $LEGACY_VOLUMES; do docker volume rm "$v" >/dev/null 2>&1 && ok "removed the old volume $v" || true; done
     if [ "${PREV_STORAGE:-}" = bind ] && [ -n "${PREV_DATA_PATH:-}" ]; then
       rm -rf "${PREV_DATA_PATH:?}/data" "${PREV_DATA_PATH:?}/dynamic"
       rm -f "${PREV_DATA_PATH:?}/config.json"
@@ -348,7 +351,7 @@ hr; info "${B}setup${N}"
 
 if [ -z "$STORAGE" ]; then
   STORAGE=${PREV_STORAGE:-volume}
-  ask STORAGE "Keep the database and dynamic config in Docker volumes or host directories? (volume/bind)" "$STORAGE"
+  ask STORAGE "Keep config.json, the database and the dynamic config in a Docker volume or a host directory? (volume/bind)" "$STORAGE"
 fi
 case "$STORAGE" in volume|bind) ;; *) die "storage must be volume or bind" ;; esac
 if [ -n "${PREV_STORAGE:-}" ] && [ "$STORAGE" != "$PREV_STORAGE" ]; then
@@ -362,7 +365,7 @@ if [ "$STORAGE" = bind ]; then
   case "$DATA_PATH" in ""|/bin|/boot|/dev|/etc|/lib|/lib64|/proc|/root|/run|/sbin|/sys|/usr|/var) die "refusing to use $DATA_PATH/ as the data directory; pick a dedicated one such as $DEFAULT_DATA_PATH" ;; esac
   ok "storage: one host directory, $DATA_PATH (config.json, data/, dynamic/)"
 else
-  ok "storage: Docker volumes fluid-agent-data and fluid-agent-dynamic"
+  ok "storage: the Docker volume $VOLUME (config.json, data/, dynamic/)"
 fi
 
 # expose_question VAR label container_port previous
@@ -473,7 +476,7 @@ if [ "$MODE" = release ]; then
     [ -n "$FA_VERSION" ] || die "cannot find the latest release of $REPO"
   fi
   BUILD="$DIR/build"
-  rm -rf "${BUILD:?}"; mkdir -p "$BUILD/skel/app/data" "$BUILD/skel/app/dynamic"
+  rm -rf "${BUILD:?}"; mkdir -p "$BUILD/deploy/docker"
   tarball="fluid-agent_${FA_VERSION}_linux_${ARCH}.tar.gz"
   base="https://github.com/$REPO/releases/download/$FA_VERSION"
   info "downloading $tarball"
@@ -485,22 +488,21 @@ if [ "$MODE" = release ]; then
   cp "$BUILD/fluid-agent_${FA_VERSION}_linux_${ARCH}/fluid-agent" "$BUILD/fluid-agent"
   chmod 0755 "$BUILD/fluid-agent"
   rm -rf "${BUILD:?}/${tarball:?}" "$BUILD/checksums.txt" "$BUILD/fluid-agent_${FA_VERSION}_linux_${ARCH}"
-  cat >"$BUILD/Dockerfile" <<'EOF'
-FROM docker.io/library/alpine:3.25
-RUN apk add --no-cache ca-certificates curl tzdata \
- && addgroup -S -g 65532 nonroot \
- && adduser -S -D -H -u 65532 -G nonroot -h /app -s /bin/sh nonroot
-COPY fluid-agent /usr/local/bin/fluid-agent
-RUN ln -s /usr/local/bin/fluid-agent /fluid-agent
-COPY --chown=65532:65532 skel/app /app
-WORKDIR /app
-USER 65532:65532
-EXPOSE 8080 8081 9000
-STOPSIGNAL SIGTERM
-HEALTHCHECK --interval=15s --timeout=10s --start-period=10s --retries=3 \
-  CMD ["fluid-agent", "healthcheck", "-config", "/app/config.json"]
-ENTRYPOINT ["fluid-agent", "-config", "/app/config.json"]
-EOF
+  # The image is the repository's own Dockerfile and entrypoint (the one recipe
+  # CI and the compose files build), with the release binary in place of the
+  # Go build. Releases before it could take a prebuilt binary use main's.
+  recipe=$FA_VERSION
+  for f in Dockerfile deploy/docker/entrypoint.sh; do
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/$recipe/$f" -o "$BUILD/$f" || die "cannot download $f for $recipe"
+  done
+  if ! grep -q 'AS prebuilt' "$BUILD/Dockerfile"; then
+    recipe=main
+    for f in Dockerfile deploy/docker/entrypoint.sh; do
+      curl -fsSL "https://raw.githubusercontent.com/$REPO/main/$f" -o "$BUILD/$f" || die "cannot download $f"
+    done
+  fi
+  chmod 0755 "$BUILD/deploy/docker/entrypoint.sh"
+  ok "image recipe: Dockerfile from $recipe, binary from $FA_VERSION"
   BUILD_CTX=./build
 else
   SRC="$DIR/src"
@@ -540,12 +542,17 @@ if [ "$STORAGE" = bind ]; then
     mv "$DIR/config.json" "$CONFIG_FILE" && ok "moved $DIR/config.json to $CONFIG_FILE"
   fi
 else
+  # written here, then copied into the volume before the first start
+  # (an older install's $DIR/config.json is the one copied)
   CONFIG_FILE="$DIR/config.json"
 fi
 
 # config.json: the listener addresses inside the container (all interfaces;
 # what reaches them is decided by the published ports above). Everything
 # else uses the agent's defaults; edit this file to change them.
+if [ "$STORAGE" = volume ] && [ ! -f "$CONFIG_FILE" ] && [ -f "$DIR/config.json.seeded" ]; then
+  cp "$DIR/config.json.seeded" "$CONFIG_FILE"   # only copied into the volume if it has none
+fi
 if [ ! -f "$CONFIG_FILE" ]; then
   cat >"$CONFIG_FILE" <<'EOF'
 {
@@ -574,7 +581,11 @@ fi
   echo "# Generated by deploy/install.sh; re-run the installer to change it."
   echo "services:"
   echo "  fluid-agent:"
-  echo "    build: $BUILD_CTX"
+  echo "    build:"
+  echo "      context: $BUILD_CTX"
+  echo "      args:"
+  [ "$MODE" = release ] && echo "        BINARY: prebuilt   # the release binary, not a Go build"
+  echo "        VERSION: \"$FA_VERSION\""
   echo "    image: fluid-agent:local"
   echo "    container_name: $CONTAINER"
   echo "    restart: unless-stopped"
@@ -583,9 +594,7 @@ fi
   if [ "$STORAGE" = bind ]; then
     echo "      - $DATA_PATH:/app   # config.json, data/ (SQLite), dynamic/ (JSON config)"
   else
-    echo "      - ./config.json:/app/config.json:ro"
-    echo "      - fluid-agent-dynamic:/app/dynamic"
-    echo "      - fluid-agent-data:/app/data"
+    echo "      - $VOLUME:/app   # config.json, data/ (SQLite), dynamic/ (JSON config)"
   fi
   if [ "$EXPOSE_PROXY$EXPOSE_WEBHOOK$EXPOSE_UI" != nonono ]; then
     echo "    ports:"
@@ -611,10 +620,8 @@ fi
   fi
   if [ "$STORAGE" = volume ]; then
     echo "volumes:"
-    echo "  fluid-agent-data:"
-    echo "    name: fluid-agent-data"
-    echo "  fluid-agent-dynamic:"
-    echo "    name: fluid-agent-dynamic"
+    echo "  $VOLUME:"
+    echo "    name: $VOLUME"
   fi
 } >"$DIR/docker-compose.yml"
 ok "wrote $DIR/docker-compose.yml"
@@ -641,6 +648,35 @@ EOF
 
 hr; info "${B}building and starting${N}"
 compose build -q || die "building the image failed (see above); free disk: $(df -Pm "$DIR" | awk 'NR==2 {print $4}') MiB"
+if [ "$STORAGE" = volume ]; then
+  # Fill the volume before the first start: config.json, and the database and
+  # dynamic config of an install from before the single folder (the old
+  # volumes are left as they were, as a backup).
+  mounts=(-v "$CONFIG_FILE:/seed/config.json:ro")
+  legacy=""
+  for v in $LEGACY_VOLUMES; do
+    docker volume inspect "$v" >/dev/null 2>&1 && { mounts+=(-v "$v:/old/${v#fluid-agent-}:ro"); legacy="$legacy $v"; }
+  done
+  # an old container still writing to them: stop it, so the database is copied whole
+  [ -n "$legacy" ] && docker stop -t 30 "$CONTAINER" >/dev/null 2>&1 || true
+  compose run --rm --no-deps -T --user 0 --entrypoint sh "${mounts[@]}" fluid-agent -c '
+    set -e
+    moved=""
+    [ -e /app/config.json ] || { cp /seed/config.json /app/config.json; chmod 0644 /app/config.json; moved="$moved config.json"; }
+    for d in data dynamic; do
+      mkdir -p /app/$d
+      if [ -d /old/$d ] && [ -z "$(ls -A /app/$d)" ]; then cp -a /old/$d/. /app/$d/; moved="$moved $d/"; fi
+    done
+    chown -R 65532:65532 /app/data /app/dynamic
+    echo "${moved# }"' >"$DIR/.seeded" || die "preparing the volume $VOLUME failed (see above)"
+  seeded=$(cat "$DIR/.seeded"); rm -f "$DIR/.seeded"
+  [ -n "$seeded" ] && ok "volume $VOLUME: copied in $seeded"
+  if [ -n "$legacy" ]; then
+    case "$seeded" in *data/*|*dynamic/*) ok "moved the data of${legacy} into $VOLUME; the old volumes are kept as a backup (remove them with: sudo docker volume rm${legacy})" ;; esac
+  fi
+  # the volume holds the config from now on; keep the host copy aside so it is not edited by mistake
+  [ -f "$DIR/config.json" ] && mv -f "$DIR/config.json" "$DIR/config.json.seeded"
+fi
 compose up -d --remove-orphans || die "starting the container failed (see above)"
 info "waiting for the agent to report healthy"
 health=""
@@ -706,7 +742,8 @@ echo "  Check:     sudo docker exec $CONTAINER /fluid-agent check -config /app/c
 echo "  Upgrade:   sudo bash $DIR/install.sh   (config, data and answers are kept)"
 echo "  Remove:    sudo bash $DIR/install.sh --uninstall   (add --purge to delete data)"
 if [ "$STORAGE" = volume ]; then
-  echo "  Data:      Docker volumes fluid-agent-data (SQLite) and fluid-agent-dynamic (JSON config; edit in the console)"
+  echo "  Data:      the Docker volume $VOLUME at /app: config.json, data/ (SQLite), dynamic/ (JSON config; edit in the console)"
+  echo "             on this host: $(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME" 2>/dev/null || echo "sudo docker volume inspect $VOLUME")"
 else
   echo "  Data:      $DATA_PATH: config.json, data/ (SQLite) and dynamic/ (JSON config, hot-reloaded)"
 fi

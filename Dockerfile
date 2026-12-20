@@ -1,3 +1,10 @@
+# The one image recipe: CI, releases, compose files and deploy/install.sh all
+# build this file. BINARY picks where the agent binary comes from:
+#   build    (default) compile it from the source in the build context
+#   prebuilt a release's fluid-agent binary placed next to this Dockerfile
+#            (deploy/install.sh: docker build --build-arg BINARY=prebuilt)
+ARG BINARY=build
+
 FROM docker.io/library/golang:1.27.4-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -7,8 +14,12 @@ COPY internal ./internal
 COPY ui ./ui
 COPY schema ./schema
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /fluid-agent ./cmd/fluid-agent \
- && mkdir -p /out/app/data /out/app/dynamic
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /fluid-agent ./cmd/fluid-agent
+
+FROM scratch AS prebuilt
+COPY fluid-agent /fluid-agent
+
+FROM ${BINARY} AS binary
 
 # Alpine rather than distroless: sh and curl for debugging (docker exec -it
 # fluid-agent sh) and for probes that call curl. The agent always runs as
@@ -18,10 +29,10 @@ FROM docker.io/library/alpine:3.25
 RUN apk add --no-cache ca-certificates curl tzdata su-exec \
  && addgroup -S -g 65532 nonroot \
  && adduser -S -D -H -u 65532 -G nonroot -h /app -s /bin/sh nonroot
-COPY --from=build /fluid-agent /usr/local/bin/fluid-agent
+COPY --from=binary /fluid-agent /usr/local/bin/fluid-agent
 COPY deploy/docker/entrypoint.sh /usr/local/bin/fluid-agent-entrypoint
-RUN ln -s /usr/local/bin/fluid-agent /fluid-agent
-COPY --from=build --chown=65532:65532 /out/app /app
+RUN ln -s /usr/local/bin/fluid-agent /fluid-agent \
+ && mkdir -p /app/data /app/dynamic && chown -R 65532:65532 /app
 WORKDIR /app
 EXPOSE 8080 8081 9000
 # /app is the one folder to mount: config.json, data/ (SQLite), dynamic/.

@@ -20,7 +20,7 @@ No setup is needed: on first start the agent creates every directory and config 
 curl -fsSL https://raw.githubusercontent.com/skpjr001/fluid-agent/main/deploy/install.sh | sudo bash
 ```
 
-It asks whether to expose the proxy, the webhook listener and the console on the host, each separately and **not exposed by default**, where to keep data (Docker volumes by default, or one host folder, `/fluid/agent`, holding `config.json`, `data/` and `dynamic/`), which client IPs may use the proxy and console, and which additional Docker networks to join (so a reverse proxy or your applications in containers reach it by name). See [deploy/README.md](deploy/README.md#installer-for-a-linux-vm).
+It asks whether to expose the proxy, the webhook listener and the console on the host, each separately and **not exposed by default**, where to keep data (one folder either way, holding `config.json`, `data/` and `dynamic/`: the Docker volume `fluid-agent` by default, or a host folder, `/fluid/agent`), which client IPs may use the proxy and console, and which additional Docker networks to join (so a reverse proxy or your applications in containers reach it by name). See [deploy/README.md](deploy/README.md#installer-for-a-linux-vm).
 
 **On a host**
 
@@ -59,7 +59,7 @@ fluid-agent/
 
 Back it up, move it to another host or inspect it as one directory. Only `config.json` needs to exist beforehand; the rest is created on first start. The folder may belong to root, as platforms such as Coolify create it: the entrypoint starts as root, gives `data/` and `dynamic/` (and `/app` when `config.json` is missing) to uid 65532, and runs the agent as that user, never as root. Started with `--user` (or Kubernetes `runAsUser`), it skips that step, and the folder must already be writable by that user.
 
-**Coolify** (Dockerfile build pack): add one persistent storage mounted at `/app`, put your `config.json` in it (or let the agent write its defaults, whose console listens on loopback only), and keep the Dockerfile's health check; it probes all three listeners. A named volume works too (`-v fluid-agent:/app`), but then the agent writes its default `config.json`, whose console listens on the container's loopback only.
+**Coolify** (Dockerfile build pack): add one persistent storage mounted at `/app`, put your `config.json` in it or let the agent write its defaults (in a container its console listens on every interface, `:9000`; set base paths and `trusted_proxies` behind Coolify's Traefik, or the `FLUID_*` variables), and keep the Dockerfile's health check; it probes all three listeners. A named volume works the same way (`-v fluid-agent:/app`).
 
 No ports are published on the host: containers on the `fluid` network (your apps, a reverse proxy) reach the agent by name, `http://fluid-agent:8080` for the proxy, `:8081` for webhooks and `:9000` for the console (`config.docker.json` listens on every interface). Publish one with `-p` only if something outside Docker needs it.
 
