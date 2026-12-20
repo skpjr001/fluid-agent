@@ -99,3 +99,29 @@ func TestPathsMatchTheAgent(t *testing.T) {
 		t.Errorf("the agent's defaults moved (dynamic_dir %q, database %q): update the deploy files and this test", def.DynamicDir, def.Database.Path)
 	}
 }
+
+var hiddenPkg = regexp.MustCompile(`(apt-get|pkg_install|apt_update) [^;|&]*>/dev/null`)
+
+// The installer must not hang: it is read whole before it runs (so a
+// command reading stdin cannot swallow the rest of "curl | sudo bash"),
+// commands get /dev/null as stdin, and every download has timeouts.
+func TestInstallerCannotHang(t *testing.T) {
+	inst := read(t, "deploy/install.sh")
+	for _, want := range []string{"\n{\n", "\nexec </dev/null\n", "\nexit\n}\n", "--speed-limit", "--connect-timeout", "DPkg::Lock::Timeout", "--interactive=false"} {
+		if !strings.Contains(inst, want) {
+			t.Errorf("deploy/install.sh: missing %q", want)
+		}
+	}
+	for i, line := range strings.Split(inst, "\n") {
+		l := strings.TrimSpace(line)
+		if strings.HasPrefix(l, "#") || strings.Contains(l, "curl:curl") || strings.Contains(l, "ca-certificates curl") || strings.Contains(l, "| sudo bash") {
+			continue
+		}
+		if strings.Contains(l, "curl -f") && !strings.Contains(l, "--max-time") && !strings.Contains(l, "CURL_LIMITS") {
+			t.Errorf("deploy/install.sh:%d: a download without timeouts (use fetch or download): %s", i+1, l)
+		}
+		if hiddenPkg.MatchString(l) {
+			t.Errorf("deploy/install.sh:%d: a package step with its output hidden looks like a hang: %s", i+1, l)
+		}
+	}
+}

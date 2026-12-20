@@ -90,6 +90,8 @@ To look around from inside the container, see [Debugging inside a container](../
 
 Re-running upgrades to the latest release and keeps config, data and earlier answers (pass new `--expose-*` / `--allow-*` / `--networks` values to change them; `--networks none` detaches the extra networks). `--uninstall` removes the container and keeps the data; `--uninstall --purge` deletes everything after confirmation. `--help` lists every option; every question also has a flag, so `--yes` installs unattended.
 
+**It does not hang.** The script is read whole before it runs, so a command that reads stdin cannot swallow the rest of `curl … | sudo bash`, and every command gets `/dev/null` as stdin; prompts read the terminal. Downloads give up rather than wait forever: 15s to connect, 3 retries, and a transfer that moves slower than 1 KiB/s for 30s is abandoned (`FLUID_STALL_SECONDS` changes that). The release download shows a progress bar and makes a last try over IPv4 only. Package managers show their progress and wait up to 10 minutes for the package lock, which automatic updates often hold on a freshly booted VM. If the download keeps failing, check DNS, any HTTP proxy, the firewall and the MTU (large transfers stalling while small requests work is the classic MTU symptom). Or pass `--version` with a release you know is reachable.
+
 Tested on Ubuntu 24.04 (volumes and host directories, interactive and unattended, upgrade, allowlist enforcement, uninstall/purge) and Rocky Linux 9.
 
 ## Files

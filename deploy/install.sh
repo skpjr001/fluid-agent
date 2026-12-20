@@ -16,6 +16,14 @@
 
 set -euo pipefail
 
+# The whole script is one block, read to its end before any of it runs. With
+# "curl ... | sudo bash", bash reads the script from the same pipe the
+# commands get as stdin: a command that reads stdin (docker compose run, a
+# package manager) would otherwise swallow the rest of the script, which then
+# ends silently or waits on the pipe. Below, once the prompts' terminal is
+# known, stdin is pointed at /dev/null for every command.
+{
+
 REPO="skpjr001/fluid-agent"
 DIR="/opt/fluid-agent"
 FA_VERSION="latest"       # release tag, or "latest"
@@ -128,6 +136,31 @@ if [ "$(id -u)" -ne 0 ]; then
   exec sudo -E bash "$SELF" "$@"
 fi
 
+# Nothing below reads stdin: the prompts read /dev/tty, and every command
+# gets /dev/null (see the top of the script).
+exec </dev/null
+
+# ------------------------------------------------------------------ downloads
+# Every download gives up instead of hanging: 15s to connect, retried 3 times,
+# and abandoned when it moves slower than 1 KiB/s for a minute (a stalled
+# connection to a CDN otherwise waits forever).
+CURL_LIMITS=(--connect-timeout 15 --retry 3 --retry-delay 2 --retry-connrefused --speed-limit 1024 --speed-time "${FLUID_STALL_SECONDS:-30}")
+fetch() { curl -fsSL "${CURL_LIMITS[@]}" "$@"; }
+# download URL FILE: a large file, with a progress bar on a terminal. A
+# stalled transfer is abandoned and retried; the last try is over IPv4 only,
+# since broken IPv6 routes are a common reason a download stops moving.
+download() {
+  local url=$1 out=$2 prog=-s
+  [ -t 2 ] && prog=--progress-bar
+  curl -fL "$prog" "${CURL_LIMITS[@]}" -o "$out" "$url" && return 0
+  warn "the download failed or stopped moving; trying again over IPv4 only"
+  curl -fL -4 "$prog" "${CURL_LIMITS[@]}" -o "$out" "$url" && return 0
+  die "cannot download $url (check DNS, proxy, firewall and MTU; or download it by hand and re-run)"
+}
+# Docker commands that only ask the daemon something: a daemon that is stuck
+# must not hang the installer.
+dq() { if command -v timeout >/dev/null; then timeout 20 docker "$@"; else docker "$@"; fi; }
+
 # ------------------------------------------------------------------ previous answers
 
 STATE="$DIR/.install.env"
@@ -190,7 +223,7 @@ mkdir -p "$DIR"
 # Docker images and the build need space where Docker keeps its data.
 need_mb=1024; [ "$MODE" = source ] && need_mb=3072
 docker_root=/var/lib/docker
-command -v docker >/dev/null && docker_root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
+command -v docker >/dev/null && docker_root=$(dq info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
 mkdir -p "$docker_root" 2>/dev/null || true
 for d in "$DIR" "$docker_root"; do
   free=$(df -Pm "$d" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -208,12 +241,21 @@ for p in apt-get dnf yum zypper apk; do command -v "$p" >/dev/null && { PKG=$p; 
 [ -n "$PKG" ] || die "no supported package manager found (apt-get, dnf, yum, zypper, apk)"
 ok "package manager: $PKG"
 
+# Package managers run without prompts and with their progress shown: a
+# fresh VM's automatic updates often hold the package lock for minutes, and a
+# silent wait looks like a hang. apt waits up to 10 minutes for the lock
+# (it would otherwise fail at once); dnf and yum wait and say so.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1
+APT_OPTS=(-q -o DPkg::Lock::Timeout=600 -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+  -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+apt_update() { info "updating the package lists (waits for other package managers, e.g. automatic updates)"; apt-get "${APT_OPTS[@]}" update; }
 pkg_install() {
+  info "installing packages: $* (this can take a few minutes)"
   case "$PKG" in
-    apt-get) DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@" >/dev/null ;;
-    dnf|yum) "$PKG" install -y -q "$@" >/dev/null ;;
-    zypper) zypper --non-interactive install "$@" >/dev/null ;;
-    apk) apk add --no-cache "$@" >/dev/null ;;
+    apt-get) apt-get "${APT_OPTS[@]}" install -y "$@" ;;
+    dnf|yum) "$PKG" install -y -q "$@" ;;
+    zypper) zypper --non-interactive install "$@" ;;
+    apk) apk add --no-cache "$@" ;;
   esac
 }
 APT_UPDATED=0
@@ -222,7 +264,7 @@ need_cmds() { # need_cmds cmd:package ...
   for c in "$@"; do command -v "${c%%:*}" >/dev/null || missing+=("${c#*:}"); done
   [ ${#missing[@]} -eq 0 ] && return 0
   info "installing ${missing[*]}"
-  if [ "$PKG" = apt-get ] && [ "$APT_UPDATED" = 0 ]; then apt-get update -q >/dev/null; APT_UPDATED=1; fi
+  if [ "$PKG" = apt-get ] && [ "$APT_UPDATED" = 0 ]; then apt_update; APT_UPDATED=1; fi
   pkg_install "${missing[@]}"
 }
 need_cmds curl:curl tar:tar sha256sum:coreutils awk:gawk
@@ -235,7 +277,7 @@ curl -fsS --max-time 15 -o /dev/null https://github.com && ok "internet: github.
 
 # ------------------------------------------------------------------ Docker
 
-docker_running() { docker info >/dev/null 2>&1; }
+docker_running() { dq info >/dev/null 2>&1; }
 
 install_docker() {
   info "installing Docker Engine + Compose plugin (official Docker packages)"
@@ -246,14 +288,14 @@ install_docker() {
       case "$like" in *ubuntu*) repo_os=ubuntu; codename="${UBUNTU_CODENAME:-$codename}" ;; esac
       [ "$OS_ID" = debian ] && repo_os=debian
       [ -n "$codename" ] || die "cannot determine the release codename for the Docker apt repository"
-      [ "$APT_UPDATED" = 1 ] || { apt-get update -q >/dev/null; APT_UPDATED=1; }
+      [ "$APT_UPDATED" = 1 ] || { apt_update; APT_UPDATED=1; }
       pkg_install ca-certificates curl gnupg
       install -m 0755 -d /etc/apt/keyrings
-      curl -fsSL "https://download.docker.com/linux/$repo_os/gpg" -o /etc/apt/keyrings/docker.asc
+      fetch "https://download.docker.com/linux/$repo_os/gpg" -o /etc/apt/keyrings/docker.asc
       chmod a+r /etc/apt/keyrings/docker.asc
       echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$repo_os $codename stable" \
         >/etc/apt/sources.list.d/docker.list
-      apt-get update -q >/dev/null
+      apt_update
       pkg_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
       ;;
     *amzn*)
@@ -287,13 +329,14 @@ install_docker() {
 install_compose_plugin() {
   docker compose version >/dev/null 2>&1 && return 0
   local tag a url dest=/usr/local/lib/docker/cli-plugins
-  tag=$(curl -fsSL https://api.github.com/repos/docker/compose/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+  tag=$(fetch https://api.github.com/repos/docker/compose/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
   [ -n "$tag" ] || die "cannot find the latest Docker Compose release"
   a=$([ "$ARCH" = amd64 ] && echo x86_64 || echo aarch64)
   url="https://github.com/docker/compose/releases/download/$tag/docker-compose-linux-$a"
   mkdir -p "$dest"
-  curl -fsSL "$url" -o "$dest/docker-compose"
-  curl -fsSL "$url.sha256" | awk '{print $1"  '"$dest"'/docker-compose"}' | sha256sum -c --quiet - || die "Docker Compose checksum mismatch"
+  info "downloading Docker Compose $tag"
+  fetch "$url" -o "$dest/docker-compose"
+  fetch "$url.sha256" | awk '{print $1"  '"$dest"'/docker-compose"}' | sha256sum -c --quiet - || die "Docker Compose checksum mismatch"
   chmod 0755 "$dest/docker-compose"
 }
 
@@ -328,13 +371,13 @@ ok "Compose: $(docker compose version --short 2>/dev/null || echo installed)"
 
 install_go() {
   local v url sum
-  v=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -1)
+  v=$(fetch 'https://go.dev/VERSION?m=text' | head -1)
   [ -n "$v" ] || die "cannot determine the latest Go version"
   if command -v go >/dev/null && [ "$(go env GOVERSION 2>/dev/null)" = "$v" ]; then ok "Go: $v already installed"; return; fi
   url="https://dl.google.com/go/$v.linux-$ARCH.tar.gz"
   info "installing Go $v"
-  curl -fsSL "$url" -o /tmp/go.tgz
-  sum=$(curl -fsSL "$url.sha256")
+  fetch "$url" -o /tmp/go.tgz
+  sum=$(fetch "$url.sha256")
   echo "$sum  /tmp/go.tgz" | sha256sum -c --quiet - || die "Go checksum mismatch"
   rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tgz && rm -f /tmp/go.tgz
   echo 'export PATH=$PATH:/usr/local/go/bin' >/etc/profile.d/go.sh
@@ -472,16 +515,16 @@ hr; info "${B}preparing the image${N}"
 mkdir -p "$DIR"
 if [ "$MODE" = release ]; then
   if [ "$FA_VERSION" = latest ]; then
-    FA_VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+    FA_VERSION=$(fetch "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
     [ -n "$FA_VERSION" ] || die "cannot find the latest release of $REPO"
   fi
   BUILD="$DIR/build"
   rm -rf "${BUILD:?}"; mkdir -p "$BUILD/deploy/docker"
   tarball="fluid-agent_${FA_VERSION}_linux_${ARCH}.tar.gz"
   base="https://github.com/$REPO/releases/download/$FA_VERSION"
-  info "downloading $tarball"
-  curl -fsSL "$base/$tarball" -o "$BUILD/$tarball"
-  curl -fsSL "$base/checksums.txt" -o "$BUILD/checksums.txt"
+  info "downloading $tarball from $base"
+  download "$base/$tarball" "$BUILD/$tarball"
+  fetch "$base/checksums.txt" -o "$BUILD/checksums.txt"
   (cd "$BUILD" && grep " $tarball\$" checksums.txt | sha256sum -c --quiet -) || die "checksum mismatch for $tarball"
   ok "checksum verified"
   tar -xzf "$BUILD/$tarball" -C "$BUILD"
@@ -493,12 +536,12 @@ if [ "$MODE" = release ]; then
   # Go build. Releases before it could take a prebuilt binary use main's.
   recipe=$FA_VERSION
   for f in Dockerfile deploy/docker/entrypoint.sh; do
-    curl -fsSL "https://raw.githubusercontent.com/$REPO/$recipe/$f" -o "$BUILD/$f" || die "cannot download $f for $recipe"
+    fetch "https://raw.githubusercontent.com/$REPO/$recipe/$f" -o "$BUILD/$f" || die "cannot download $f for $recipe"
   done
   if ! grep -q 'AS prebuilt' "$BUILD/Dockerfile"; then
     recipe=main
     for f in Dockerfile deploy/docker/entrypoint.sh; do
-      curl -fsSL "https://raw.githubusercontent.com/$REPO/main/$f" -o "$BUILD/$f" || die "cannot download $f"
+      fetch "https://raw.githubusercontent.com/$REPO/main/$f" -o "$BUILD/$f" || die "cannot download $f"
     done
   fi
   chmod 0755 "$BUILD/deploy/docker/entrypoint.sh"
@@ -630,7 +673,7 @@ ok "wrote $DIR/docker-compose.yml"
 if [ -n "$SELF" ] && [ "$SELF" != "$DIR/install.sh" ]; then
   cp "$SELF" "$DIR/install.sh"
 elif [ -z "$SELF" ]; then
-  curl -fsSL "https://raw.githubusercontent.com/$REPO/main/deploy/install.sh" -o "$DIR/install.sh" || true
+  fetch "https://raw.githubusercontent.com/$REPO/main/deploy/install.sh" -o "$DIR/install.sh" || true
 fi
 chmod 0755 "$DIR/install.sh" 2>/dev/null || true
 
@@ -647,7 +690,8 @@ EOF
 # ------------------------------------------------------------------ start
 
 hr; info "${B}building and starting${N}"
-compose build -q || die "building the image failed (see above); free disk: $(df -Pm "$DIR" | awk 'NR==2 {print $4}') MiB"
+info "building the image (pulls its base images the first time: this can take a few minutes)"
+compose build || die "building the image failed (see above); free disk: $(df -Pm "$DIR" | awk 'NR==2 {print $4}') MiB"
 if [ "$STORAGE" = volume ]; then
   # Fill the volume before the first start: config.json, and the database and
   # dynamic config of an install from before the single folder (the old
@@ -659,7 +703,7 @@ if [ "$STORAGE" = volume ]; then
   done
   # an old container still writing to them: stop it, so the database is copied whole
   [ -n "$legacy" ] && docker stop -t 30 "$CONTAINER" >/dev/null 2>&1 || true
-  compose run --rm --no-deps -T --user 0 --entrypoint sh "${mounts[@]}" fluid-agent -c '
+  compose run --rm --no-deps -T --interactive=false --user 0 --entrypoint sh "${mounts[@]}" fluid-agent -c '
     set -e
     moved=""
     [ -e /app/config.json ] || { cp /seed/config.json /app/config.json; chmod 0644 /app/config.json; moved="$moved config.json"; }
@@ -668,7 +712,7 @@ if [ "$STORAGE" = volume ]; then
       if [ -d /old/$d ] && [ -z "$(ls -A /app/$d)" ]; then cp -a /old/$d/. /app/$d/; moved="$moved $d/"; fi
     done
     chown -R 65532:65532 /app/data /app/dynamic
-    echo "${moved# }"' >"$DIR/.seeded" || die "preparing the volume $VOLUME failed (see above)"
+    echo "${moved# }"' >"$DIR/.seeded" </dev/null || die "preparing the volume $VOLUME failed (see above)"
   seeded=$(cat "$DIR/.seeded"); rm -f "$DIR/.seeded"
   [ -n "$seeded" ] && ok "volume $VOLUME: copied in $seeded"
   if [ -n "$legacy" ]; then
@@ -678,7 +722,7 @@ if [ "$STORAGE" = volume ]; then
   [ -f "$DIR/config.json" ] && mv -f "$DIR/config.json" "$DIR/config.json.seeded"
 fi
 compose up -d --remove-orphans || die "starting the container failed (see above)"
-info "waiting for the agent to report healthy"
+info "waiting for the agent to report healthy (up to 2 minutes)"
 health=""
 for _ in $(seq 1 60); do
   health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER" 2>/dev/null || true)
@@ -750,3 +794,7 @@ fi
 echo
 echo "  Next: add webhooks with allowed_ips for your providers, proxy clients and allowed hosts in the console."
 echo "  Startup notes (warnings about this setup): sudo docker logs $CONTAINER 2>&1 | grep '\"kind\":\"deploy\"'"
+
+# end of the block that is read whole before it runs (see the top)
+exit
+}
