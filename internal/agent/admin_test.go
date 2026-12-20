@@ -352,6 +352,56 @@ func TestLiveStream(t *testing.T) {
 	}
 }
 
+// The health topic sends the whole report as soon as the stream opens;
+// viewers within healthFresh share one round of probes.
+func TestLiveStreamHealth(t *testing.T) {
+	ta := newTestApp(t, nil)
+	read := func() (HealthReport, time.Duration) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", ta.admin.URL+"/api/stream?topics=health", nil)
+		req.Header.Set("Authorization", "Bearer "+viewerToken)
+		start := time.Now()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("stream: %v %v", resp, err)
+		}
+		defer resp.Body.Close()
+		br := bufio.NewReader(resp.Body)
+		var ev string
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				t.Fatalf("stream ended before a health event: %v", err)
+			}
+			if strings.HasPrefix(line, "event: ") {
+				ev = strings.TrimSpace(strings.TrimPrefix(line, "event: "))
+			}
+			if ev == "health" && strings.HasPrefix(line, "data: ") {
+				var rep HealthReport
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &rep); err != nil {
+					t.Fatal(err)
+				}
+				return rep, time.Since(start)
+			}
+		}
+	}
+	first, took := read()
+	if !first.Healthy || first.CheckedAt.IsZero() || len(first.Listeners) == 0 || !first.Database.OK || first.Integrations == nil {
+		t.Fatalf("report: %+v", first)
+	}
+	if took > 3*time.Second {
+		t.Fatalf("the first report must come at once, took %v", took)
+	}
+	second, _ := read()
+	if !second.CheckedAt.Equal(first.CheckedAt) {
+		t.Fatal("a second viewer within healthFresh must share the report")
+	}
+	if code, b := ta.api("GET", "/api/stream?topics=health,bogus", viewerToken, nil); code != 400 || !strings.Contains(string(b), "health") {
+		t.Fatalf("unknown topic: %d %s", code, b)
+	}
+}
+
 func TestUIServedWithSecurityHeaders(t *testing.T) {
 	ta := newTestApp(t, nil)
 	for _, p := range []string{"/", "/events", "/webhooks/abc"} {

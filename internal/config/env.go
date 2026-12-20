@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/skpjr001/fluid-agent/internal/telemetry"
 )
 
 // Environment overrides. A FLUID_* variable wins over config.json, so a
@@ -25,6 +27,7 @@ func str(p func(c *StaticConfig) *string) func(*StaticConfig, string) error {
 
 // EnvVars lists every supported override, in documentation order.
 var EnvVars = []EnvVar{
+	{"FLUID_ENV", "environment", str(func(c *StaticConfig) *string { return &c.Environment })},
 	{"FLUID_PROXY_ADDR", "proxy_addr", str(func(c *StaticConfig) *string { return &c.ProxyAddr })},
 	{"FLUID_WEBHOOK_ADDR", "webhook_addr", str(func(c *StaticConfig) *string { return &c.WebhookAddr })},
 	{"FLUID_ADMIN_ADDR", "admin_addr", str(func(c *StaticConfig) *string { return &c.AdminAddr })},
@@ -46,6 +49,25 @@ var EnvVars = []EnvVar{
 		return nil
 	}},
 	{"FLUID_LOG_LEVEL", "database.log_level", str(func(c *StaticConfig) *string { return &c.Database.LogLevel })},
+	{"FLUID_OTLP_ENDPOINT", "telemetry.otlp_endpoint", str(func(c *StaticConfig) *string { return &c.Telemetry.OTLPEndpoint })},
+	{"FLUID_OTLP_TRACES_ENDPOINT", "telemetry.traces_endpoint", str(func(c *StaticConfig) *string { return &c.Telemetry.TracesEndpoint })},
+	{"FLUID_OTLP_HEADERS", "telemetry.headers", func(c *StaticConfig, v string) error {
+		h, err := telemetry.ParseHeaders(v)
+		if err != nil {
+			return err
+		}
+		c.Telemetry.Headers = h
+		return nil
+	}},
+	{"FLUID_OTEL_SERVICE_NAME", "telemetry.service_name", str(func(c *StaticConfig) *string { return &c.Telemetry.ServiceName })},
+	{"FLUID_OTEL_SAMPLE_RATIO", "telemetry.sample_ratio", func(c *StaticConfig, v string) error {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil || f < 0 || f > 1 {
+			return fmt.Errorf("want a number from 0 to 1, got %q", v)
+		}
+		c.Telemetry.SampleRatio = f
+		return nil
+	}},
 	{"FLUID_CAPTURE_PAYLOADS", "database.capture_payloads", func(c *StaticConfig, v string) error {
 		b, err := strconv.ParseBool(v)
 		if err != nil {

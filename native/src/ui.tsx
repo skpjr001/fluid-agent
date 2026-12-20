@@ -129,9 +129,28 @@ export function fmtTime(ts?: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/** A time of day ("15:42:10"), with the date when it isn't today. */
+export function fmtClock(ts?: string | number): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return String(ts);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return d.toDateString() === new Date().toDateString() ? clock : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`;
+}
+
+/** The time now, renewed every second once a screen reads it: every "8s
+ * ago" counts up on its own instead of jumping when new data comes. */
+const nowSig = signal(Date.now());
+let ticking: ReturnType<typeof setInterval> | undefined;
+export function now(): number {
+  ticking ??= setInterval(() => nowSig.set(Date.now()), 1000);
+  return nowSig();
+}
+
 export function fmtAgo(ms?: number): string {
   if (!ms) return T.common.never;
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const s = Math.max(0, Math.round((now() - ms) / 1000));
   if (s < 5) return T.common.justNow;
   if (s < 60) return T.common.ago(s, "s");
   if (s < 3600) return T.common.ago(Math.floor(s / 60), "m");

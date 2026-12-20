@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -208,8 +209,10 @@ func (a *Admin) summaryLogs(w http.ResponseWriter, r *http.Request) {
 
 // ---------- live stream (Server-Sent Events) ----------
 
-// stream sends live logs/events/deliveries. The UI reads it with fetch() so
-// the token stays in the Authorization header (never in the URL).
+// stream sends live logs/events/deliveries, and with topic health the
+// whole health report at once and every streamHealthEvery. The UI reads it
+// with fetch() so the token stays in the Authorization header (never in the
+// URL).
 func (a *Admin) stream(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -226,8 +229,19 @@ func (a *Admin) stream(w http.ResponseWriter, r *http.Request) {
 	}
 	merged := make(chan msg, 256)
 	for _, t := range topics {
+		if t == "health" {
+			go a.streamHealth(r.Context(), func(rep HealthReport) bool {
+				select {
+				case merged <- msg{"health", rep}:
+					return true
+				case <-r.Context().Done():
+					return false
+				}
+			})
+			continue
+		}
 		if t != "logs" && t != "events" && t != "deliveries" {
-			errJSON(w, 400, "topics must be logs, events and/or deliveries")
+			errJSON(w, 400, "topics must be logs, events, deliveries and/or health")
 			return
 		}
 		ch, cancel := a.app.hub.Subscribe(t)
@@ -267,6 +281,23 @@ func (a *Admin) stream(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(m.v)
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.topic, b)
 			fl.Flush()
+		}
+	}
+}
+
+// streamHealth sends the health report at once, then every
+// streamHealthEvery, until the stream ends.
+func (a *Admin) streamHealth(ctx context.Context, send func(HealthReport) bool) {
+	t := time.NewTicker(streamHealthEvery)
+	defer t.Stop()
+	for {
+		if !send(a.app.sharedHealth(ctx)) {
+			return
+		}
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return
 		}
 	}
 }

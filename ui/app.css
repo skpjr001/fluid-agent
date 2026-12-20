@@ -146,9 +146,21 @@ code, pre, .mono { font-family: var(--mono); font-size: 12px; }
 .logo-mark { width: 24px; height: 24px; border-radius: 4px; background: var(--brand); display: grid; place-items: center; color: var(--brand-text); font-weight: 700; font-size: 13px; }
 .topbar .spacer { flex: 1; }
 .global-search { width: 280px; max-width: 30vw; }
+/* Live: Connecting and Reconnecting are amber, Live is green and breathes, Paused is grey */
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-subtle); font-size: 12px; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
-.live.on .live-dot { background: var(--success-icon); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-icon) 20%, transparent); }
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+.live.connecting .live-dot, .live.reconnecting .live-dot { background: var(--warning-icon); }
+.live.reconnecting { color: var(--text); }
+.live.live .live-dot, .live-dot.on { background: var(--success-icon); animation: live-breathe 2.4s ease-in-out infinite; }
+@keyframes live-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-icon) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--success-icon) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live.live .live-dot, .live-dot.on { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--success-icon) 20%, transparent); }
+}
+.checked-at { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0 8px; }
+.checked-at strong { font-weight: 600; }
 .avatar {
   width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center;
   font-size: 11px; font-weight: 600; color: var(--on-bold); flex: none;
@@ -448,3 +460,8 @@ ul.plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .steps .form-error { margin: 4px 0 0; }
 .endpoints { display: grid; gap: 8px; }
 .endpoint { display: grid; grid-template-columns: 2fr 1.4fr auto; gap: 8px; }
+/* development environment: a link to the agent's API docs */
+.env-badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; text-decoration: none;
+  color: var(--text); background: color-mix(in srgb, var(--warning-icon) 28%, transparent); border: 1px solid var(--warning-icon); }
+.env-badge:hover { background: color-mix(in srgb, var(--warning-icon) 45%, transparent); }
+.env-badge[hidden] { display: none; }

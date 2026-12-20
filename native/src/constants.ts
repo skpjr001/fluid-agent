@@ -15,6 +15,11 @@ export const TOAST_COPIED_MS = 2000;
 export const MAX_LOG_ROWS = 300;
 /** A pause before a live stream reconnects. */
 export const RECONNECT_MS = 3000;
+/** Reconnecting waits twice as long each time, up to this. */
+export const RECONNECT_MAX_MS = 30_000;
+/** The agent pings its stream every 15s: nothing for this long means the
+ * connection is dead (a sleeping laptop, a dropped NAT), so reconnect. */
+export const STREAM_STALE_MS = 40_000;
 /** The Deliveries board: the newest deliveries it shows, and per column. */
 export const BOARD_MAX = 500;
 export const BOARD_PER_COLUMN = 60;
@@ -351,9 +356,17 @@ export const T = {
 
   live: {
     on: "Live",
+    connecting: "Connecting…",
     reconnecting: "Reconnecting…",
     paused: "Paused",
     toggle: "Live updates",
+    /** The toggle's hint: what the state means, and since when. */
+    hintOn: (since: string, last: string) => `Live updates from the agent's event stream, connected ${since}; last message ${last}. Press to pause.`,
+    hintConnecting: "Opening the agent's event stream…",
+    hintReconnecting: (why: string, retry: string) => `The event stream dropped (${why}). Trying again ${retry}. Press to pause.`,
+    hintPaused: "Live updates are paused: screens change only when you refresh. Press to resume.",
+    inSeconds: (s: number) => (s <= 0 ? "now" : `in ${s}s`),
+    stale: (s: number) => `no message for ${s}s`,
   },
 
   list: {
@@ -837,6 +850,12 @@ export const T = {
     integration: (id: string) => `Integration ${id}`,
     notChecked: "not checked yet",
     failingOne: "failing",
+    /** When the report was made: "Checked 15:42:10 · 8s ago". */
+    checkedAt: (time: string, ago: string) => `Checked ${time} · ${ago}`,
+    /** How it keeps fresh: over the live stream, or by polling. */
+    streamed: "Live: the agent sends its checks every 10s",
+    polled: (s: number) => `Refreshed every ${s}s`,
+    at: (time: string) => `at ${time}`,
   },
   /** Alerts & integrations. Channel types, their fields and the alert types
    * come from the agent; these are only the screen's own words. */
@@ -968,6 +987,11 @@ export const T = {
     tracing: "Tracing",
     on: "on",
     off: "off",
+    tracingTo: (url: string, service: string, ratio: number) => `OTLP to ${url} (${service}, ${Math.round(ratio * 100)}% sampled)`,
+    exportFailed: "Last trace export failed",
+    exportFailedValue: (when: string, err: string) => `${when}: ${err}`,
+    environment: "Environment",
+    apiDocs: "API docs (Swagger)",
     dropped: "Log rows dropped",
     notes: "Deployment notes",
     what: { status: "Status", error: "Error", file: "File path" },

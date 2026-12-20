@@ -25,6 +25,7 @@ const SchemaBase = "https://raw.githubusercontent.com/skpjr001/fluid-agent/main/
 // Everything that changes at runtime lives in DynamicDir (the file provider).
 type StaticConfig struct {
 	Schema            string           `json:"$schema,omitempty"`
+	Environment       string           `json:"environment"`           // production | development (FLUID_ENV): development serves the API docs
 	ProxyAddr         string           `json:"proxy_addr"`            // forward proxy (HTTP + CONNECT) and JSON /forward
 	WebhookAddr       string           `json:"webhook_addr"`          // public webhook + callback ingress
 	AdminAddr         string           `json:"admin_addr"`            // admin API + UI; 127.0.0.1 on a host, all interfaces in a container
@@ -104,6 +105,7 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 
 func Default() *StaticConfig {
 	return &StaticConfig{
+		Environment:       EnvProduction,
 		ProxyAddr:         ":8080",
 		WebhookAddr:       ":8081",
 		AdminAddr:         defaultAdminAddr(),
@@ -181,8 +183,30 @@ func hintLegacy(err error) error {
 	return err
 }
 
+// The environments FLUID_ENV (config.json "environment") names. Production
+// is the default; development adds what only helps while building against
+// the agent: the OpenAPI document and Swagger UI at /api/docs.
+const (
+	EnvProduction  = "production"
+	EnvDevelopment = "development"
+)
+
+// Development reports whether the agent runs in the development environment.
+func (c *StaticConfig) Development() bool { return c.Environment == EnvDevelopment }
+
 func (c *StaticConfig) Validate() error {
 	var errs []error
+	switch c.Environment = strings.ToLower(strings.TrimSpace(c.Environment)); c.Environment {
+	case "":
+		c.Environment = EnvProduction
+	case "dev":
+		c.Environment = EnvDevelopment
+	case "prod":
+		c.Environment = EnvProduction
+	case EnvProduction, EnvDevelopment:
+	default:
+		errs = append(errs, fmt.Errorf("environment: want production or development, got %q", c.Environment))
+	}
 	for _, bp := range []struct {
 		name string
 		p    *string
@@ -260,8 +284,9 @@ func (c *StaticConfig) Validate() error {
 	if c.Outbox.Workers < 1 || c.Outbox.PollInterval <= 0 || c.Outbox.MaxBackoff <= 0 {
 		errs = append(errs, errors.New("outbox: workers >= 1, poll_interval and max_backoff > 0"))
 	}
-	if c.Telemetry.SampleRatio < 0 || c.Telemetry.SampleRatio > 1 {
-		errs = append(errs, errors.New("telemetry.sample_ratio must be between 0 and 1"))
+	c.Telemetry.Compression = strings.ToLower(strings.TrimSpace(c.Telemetry.Compression))
+	if err := c.Telemetry.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("telemetry: %w", err))
 	}
 	return errors.Join(errs...)
 }

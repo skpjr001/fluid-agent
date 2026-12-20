@@ -207,21 +207,36 @@ function logout() {
 
 // ---------------------------------------------------------------- live stream
 
-// The stream is read with fetch() so the token stays in a header.
+// The stream is read with fetch() so the token stays in a header. The
+// indicator says what it really does: Connecting until the agent accepts it,
+// Live while messages (or the agent's 15s pings) arrive, Reconnecting with
+// why and when, Paused when switched off. Its tooltip has the detail. With
+// topic health the agent also sends its health checks every 10s.
+const LIVE_STALE_MS = 40000; // the agent pings every 15s: silence this long is a dead connection
+const live = { phase: "paused", since: 0, lastAt: 0, error: "", retryAt: 0, fails: 0 };
+
 async function startLive() {
-  if (state.stream) return;
+  if (state.stream || !state.live) return;
   const ctrl = new AbortController();
   state.stream = ctrl;
-  setLiveIndicator(true);
+  live.phase = live.phase === "reconnecting" ? "reconnecting" : "connecting";
+  paintLive();
+  let last = Date.now(), stale = false, err = "";
+  const watchdog = setInterval(() => { if (Date.now() - last > LIVE_STALE_MS) { stale = true; ctrl.abort(); } }, 5000);
   try {
-    const resp = await fetch(BASE + "/api/stream?topics=logs,events,deliveries", {
+    const resp = await fetch(BASE + "/api/stream?topics=logs,events,deliveries,health", {
       headers: { Authorization: "Bearer " + state.token }, signal: ctrl.signal });
+    if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status + (resp.status === 401 ? ", token refused" : ""));
+    last = Date.now();
+    Object.assign(live, { phase: "live", since: last, lastAt: last, error: "", fails: 0 });
+    paintLive();
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      last = live.lastAt = Date.now();
       buf += dec.decode(value, { stream: true });
       let i;
       while ((i = buf.indexOf("\n\n")) >= 0) {
@@ -232,38 +247,71 @@ async function startLive() {
           if (line.startsWith("event: ")) ev = line.slice(7);
           else if (line.startsWith("data: ")) data += line.slice(6);
         }
-        if (data && state.page && state.page.onLive) {
-          try { state.page.onLive(ev, JSON.parse(data)); } catch (e) { console.error(e); }
+        if (!data) continue;
+        const v = JSON.parse(data);
+        if (ev === "health") { state.health = v; state.healthStreamed = Date.now(); }
+        if (state.page && state.page.onLive) {
+          try { state.page.onLive(ev, v); } catch (e) { console.error(e); }
         }
       }
     }
+    err = "the agent ended the stream";
   } catch (e) {
-    if (e.name !== "AbortError") console.warn("stream ended", e);
+    err = stale ? "no message for " + LIVE_STALE_MS / 1000 + "s" : e.name === "AbortError" ? "" : e.message;
   }
-  if (state.stream === ctrl) {
+  clearInterval(watchdog);
+  if (state.stream === ctrl) { // not switched off: try again, waiting longer each time
     state.stream = null;
-    if (state.live) setTimeout(startLive, 3000); // reconnect
+    if (state.live) {
+      live.fails++;
+      const wait = Math.min(3000 * 2 ** (live.fails - 1), 30000);
+      Object.assign(live, { phase: "reconnecting", error: err || "connection lost", retryAt: Date.now() + wait });
+      setTimeout(startLive, wait);
+    }
   }
-  setLiveIndicator(false);
+  paintLive();
 }
 function stopLive() {
-  if (state.stream) state.stream.abort();
+  const c = state.stream;
   state.stream = null;
-  setLiveIndicator(false);
+  if (c) c.abort();
+  Object.assign(live, { phase: "paused", fails: 0 });
+  paintLive();
 }
-function setLiveIndicator(on) {
-  const el = document.getElementById("live");
-  if (el) {
-    el.classList.toggle("on", on && state.live);
-    el.lastChild.textContent = state.live ? (on ? "Live" : "Reconnecting…") : "Paused";
+function liveHint() {
+  switch (live.phase) {
+    case "live": return "Live updates from the agent's event stream (SSE), connected " + ago(live.since) + "; last message " + ago(live.lastAt) + ". Click to pause.";
+    case "connecting": return "Opening the agent's event stream…";
+    case "reconnecting": {
+      const s = Math.ceil((live.retryAt - Date.now()) / 1000);
+      return "The event stream dropped (" + live.error + "). Trying again " + (s > 0 ? "in " + s + "s" : "now") + ". Click to pause.";
+    }
+    default: return "Live updates are paused: pages change only when you reload them. Click to resume.";
   }
+}
+function paintLive() {
+  const el = document.getElementById("live");
+  if (!el) return;
+  if (!state.live) live.phase = "paused";
+  el.className = "live " + live.phase;
+  el.title = liveHint();
+  el.setAttribute("aria-pressed", String(state.live));
+  el.lastChild.textContent = { live: "Live", connecting: "Connecting…", reconnecting: "Reconnecting…", paused: "Paused" }[live.phase];
 }
 function toggleLive() {
   state.live = !state.live;
   try { localStorage.setItem("fluid-live", state.live ? "1" : "0"); } catch { /* ignore */ }
   state.live ? startLive() : stopLive();
-  setLiveIndicator(!!state.stream);
+  paintLive();
 }
+
+// Every second: elements with data-ago count up ("8s ago"), and the Live
+// tooltip stays true.
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-ago]")) el.textContent = ago(el.dataset.ago);
+  if (live.phase === "live" || live.phase === "reconnecting") paintLive();
+}, 1000);
+function agoEl(ts) { return h("span", { "data-ago": ts }, ago(ts)); }
 
 // ---------------------------------------------------------------- shell & router
 
@@ -336,7 +384,10 @@ function renderShell() {
         h("input", { class: "global-search", type: "search", placeholder: "Search events (path, vendor, type)…",
           "aria-label": "Search events",
           onkeydown: (e) => { if (e.key === "Enter") navigate("/events?q=" + encodeURIComponent(e.target.value)); } }),
-        h("button", { class: "live", id: "live", title: "Toggle live updates", onclick: toggleLive },
+        // shown only when the agent runs with FLUID_ENV=development: a link to its API docs
+        h("a", { class: "env-badge", id: "env-badge", hidden: true, href: BASE + "/api/docs/", target: "_blank", rel: "noopener noreferrer",
+          title: "This agent runs in the development environment (FLUID_ENV=development). Open its API docs (Swagger UI)." }, "Development · API docs"),
+        h("button", { class: "live paused", id: "live", title: "Live updates", "aria-label": "Live updates", onclick: toggleLive },
           h("span", { class: "live-dot" }), h("span", {}, "Paused")),
         lozenge(role === "editor" ? "Editor" : "Viewer", role === "editor" ? "info" : ""),
         avatar(state.me.name),
@@ -350,7 +401,7 @@ function renderShell() {
             it.badge ? h("span", { class: "count", "data-badge": it.badge }) : null)))))),
       h("main", { class: "main", id: "main" }),
       h("aside", { class: "detail", id: "detail", "aria-label": "Details" })));
-  setLiveIndicator(!!state.stream);
+  paintLive();
 }
 
 async function route() {
@@ -387,6 +438,8 @@ async function refreshBadges() {
     };
     set("dead", st.deliveries.dead + st.deliveries.failed, true);
     set("config", Object.keys(st.config.errors || {}).length, true);
+    const env = document.getElementById("env-badge");
+    if (env) env.hidden = st.env !== "development";
   } catch { /* ignore */ }
 }
 
@@ -1611,23 +1664,42 @@ async function pageAccess() {
 // ---------------------------------------------------------------- system
 
 // The agent's own health checks: each listener's /livez and /readyz over
-// loopback, and the database. An older agent without /api/health shows a note.
+// loopback, the database, and the alert integrations' last connection
+// checks. With Live on, the agent sends them over the stream every 10s.
+// Every check says when it ran. An older agent without /api/health shows a note.
+const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+function clockEl(ts) {
+  const d = validTime(ts);
+  if (!d) return h("span", { class: "muted" }, "—");
+  const today = d.toDateString() === new Date().toDateString();
+  return h("span", { class: "mono dt", title: fmtDT(ts) + " · " + d.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC") }, today ? TIME_FMT.format(d) : DT_FMT.format(d));
+}
 function healthPanel(hl) {
   const ok = (b) => b ? lozenge("ok", "success") : lozenge("fail", "danger");
   if (!hl) return h("div", { class: "panel" }, h("h2", {}, "Health checks"), h("div", { class: "muted" }, "This agent does not report health checks (needs v0.6.5 or later)."));
   const names = { proxy: "Proxy", webhook: "Webhooks & ingest", admin: "Console & API" };
+  const streamed = live.phase === "live" && state.health === hl;
   return h("div", { class: "panel", id: "health" },
     h("h2", {}, "Health checks ", hl.healthy ? lozenge("healthy", "success") : lozenge(hl.draining ? "draining" : "unhealthy", "danger")),
-    h("p", { class: "help" }, "Each listener checked from inside the agent, as a container health check would (GET /livez and /readyz), at " + new Date(hl.checked_at).toLocaleTimeString() + "."),
+    h("div", { class: "checked-at" },
+      h("span", { class: "live-dot" + (streamed ? " on" : "") }),
+      h("strong", {}, "Checked ", clockEl(hl.checked_at)), " · ", agoEl(hl.checked_at), " · ",
+      h("span", { class: "muted" }, streamed ? "Live: the agent sends its checks every 10s" : "Turn Live on to follow them, or reload the page")),
+    h("p", { class: "help" }, "Each listener checked from inside the agent, as a container health check would (GET /livez and /readyz), plus a database ping. Integrations are checked every 5 minutes and never make the agent unhealthy."),
     h("div", { class: "table-wrap" }, h("table", { class: "issues" },
-      h("thead", {}, h("tr", {}, ["Check", "Address", "Live", "Ready", "Time", ""].map((c) => h("th", {}, c)))),
+      h("thead", {}, h("tr", {}, ["Check", "Address", "Live", "Ready", "Time", "Checked", ""].map((c) => h("th", {}, c)))),
       h("tbody", {},
         hl.listeners.map((l) => h("tr", {},
           h("td", {}, names[l.name] || l.name), h("td", { class: "mono" }, l.url + (l.tls ? " (TLS)" : "")),
           h("td", {}, ok(l.live)), h("td", {}, l.live ? ok(l.ready) : "—"), h("td", { class: "mono" }, l.ms + " ms"),
-          h("td", { class: "muted" }, l.error || ""))),
+          h("td", {}, clockEl(hl.checked_at)), h("td", { class: "muted" }, l.error || ""))),
         h("tr", {}, h("td", {}, "Database"), h("td", { class: "mono" }, "SQLite"), h("td", {}, ok(hl.database.ok)), h("td", {}, "—"),
-          h("td", { class: "mono" }, hl.database.ms + " ms"), h("td", { class: "muted" }, hl.database.error || ""))))));
+          h("td", { class: "mono" }, hl.database.ms + " ms"), h("td", {}, clockEl(hl.checked_at)), h("td", { class: "muted" }, hl.database.error || "")),
+        (hl.integrations || []).map((x) => h("tr", {},
+          h("td", {}, "Integration " + x.id), h("td", { class: "mono" }, x.type),
+          h("td", {}, x.checked ? ok(x.ok) : lozenge("not checked")), h("td", {}, "—"),
+          h("td", { class: "mono" }, x.checked ? x.ms + " ms" : "—"), h("td", {}, x.checked ? clockEl(x.checked_at) : h("span", { class: "muted" }, "—")),
+          h("td", { class: "muted" }, x.checked ? x.error || "" : "")))))));
 }
 
 async function pageSystem() {
@@ -1653,7 +1725,16 @@ async function pageSystem() {
       h("div", { class: "panel" }, h("h2", {}, "Runtime"), props([
         ["Proxy listener", h("span", { class: "mono" }, st.listeners.proxy)], ["Webhook listener", h("span", { class: "mono" }, st.listeners.webhook)],
         ["Admin listener", h("span", { class: "mono" }, st.listeners.admin)], ["Database", h("span", { class: "mono" }, st.database.path)],
-        ["Tracing", st.tracing ? lozenge("OTLP on", "success") : lozenge("off")], ["Active tunnels", String(st.active_tunnels)],
+        ["Environment", st.env === "development"
+          ? h("span", {}, lozenge("development", "warn"), " ", h("a", { href: BASE + "/api/docs/", target: "_blank", rel: "noopener noreferrer" }, "API docs (Swagger UI)"))
+          : (st.env || "production")],
+        ["Tracing", st.telemetry && st.telemetry.endpoint
+          ? h("span", {}, lozenge("OTLP on", "success"), " ", h("span", { class: "mono" }, st.telemetry.endpoint),
+            h("span", { class: "muted" }, " · " + st.telemetry.service_name + " · " + Math.round((st.telemetry.sample_ratio ?? 1) * 100) + "% sampled"))
+          : st.tracing ? lozenge("OTLP on", "success") : lozenge("off")],
+        ...(st.telemetry && st.telemetry.last_error
+          ? [["Last trace export", h("span", {}, lozenge("failed", "danger"), " ", when(st.telemetry.last_error_at), " ", h("span", { class: "muted" }, st.telemetry.last_error))]] : []),
+        ["Active tunnels", String(st.active_tunnels)],
         ["Deliveries", Object.entries(st.deliveries).map(([k, v]) => k + " " + v).join(" · ")],
         ["Signed in as", state.me.name + " (" + state.me.role + ")"]]))),
     h("div", { class: "panel notes" }, h("h2", {}, "Deployment notes"),
@@ -1668,7 +1749,15 @@ async function pageSystem() {
       catch (e) { toast(e.message, true); }
     } }, icon("refresh"), "Reload config files")) : null,
     h("p", { class: "help" }, "Prometheus metrics: GET /metrics with a viewer or editor token."));
-  return { el };
+  return {
+    el,
+    // the stream's health report replaces the panel in place
+    onLive(topic, rep) {
+      if (topic !== "health") return;
+      const old = el.querySelector("#health");
+      if (old) old.replaceWith(healthPanel(rep));
+    },
+  };
 }
 
 // ---------------------------------------------------------------- alerts & integrations

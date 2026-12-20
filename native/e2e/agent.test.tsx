@@ -68,8 +68,8 @@ for (const os of ["macos", "windows", "linux"] as const) {
     await app.press("nav-system"); // Status: the agent's own health checks, run in the container
     await app.waitFor("health-checks", WAIT);
     await app.waitUntil(() => app.texts().includes("ALL 4 CHECKS PASS"), WAIT);
-    expect(app.accessibility("check-proxy")?.label).toBe("Proxy: ok");
-    expect(app.accessibility("check-database")?.label).toBe("Database: ok");
+    expect(app.accessibility("check-proxy")?.label).toMatch(/^Proxy: ok, at \d\d:\d\d:\d\d$/);
+    expect(app.accessibility("check-database")?.label).toMatch(/^Database: ok, at \d\d:\d\d:\d\d$/);
     expect(app.texts()).toContain("a podman container"); // the agent knows where it runs
     await app.keyboard.press("mod+0");
     await app.waitFor("text:All agents");
@@ -232,4 +232,14 @@ live("an email integration made in the app sends a real test email (run.sh check
   app.onDialog(() => "Delete");
   await app.press("integration-delete-e2e-mail");
   await app.waitFor("Deleted e2e-mail", WAIT);
+});
+
+live("the real agent streams its health checks (SSE), each with the time it ran", async () => {
+  const app = await desktop(saved(agent.editor));
+  await app.waitFor("nav-agent-e2e");
+  await app.press("nav-agent-e2e");
+  await app.press("nav-system");
+  await app.waitUntil(() => app.texts().includes("· Live: the agent sends its checks every 10s"), WAIT);
+  expect(app.texts().some((t) => t.startsWith("Checked "))).toBe(true);
+  expect(app.accessibility("check-proxy")?.label).toMatch(/^Proxy: ok, at \d\d:\d\d:\d\d$/);
 });

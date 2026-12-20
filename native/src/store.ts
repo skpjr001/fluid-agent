@@ -51,6 +51,8 @@ export interface Health {
   principal?: string;
   error?: string;
   checkedAt?: number;
+  /** When the checks last came over the live stream (not polled). */
+  streamedAt?: number;
   /** The agent's own health checks; null: the agent is too old to report them. */
   checks?: HealthReport | null;
 }
@@ -209,7 +211,7 @@ export async function removeAgent(id: string): Promise<void> {
   if (v.kind === "agent" && v.id === id) go({ kind: "fleet" });
 }
 
-function setHealth(id: string, h: Health) {
+export function setHealth(id: string, h: Health) {
   health.set({ ...health(), [id]: h });
 }
 

@@ -106,7 +106,39 @@ func (app *App) checkHealth(ctx context.Context) HealthReport {
 }
 
 func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
-	rep := a.app.checkHealth(r.Context())
-	rep.Integrations = a.app.alerts.Health()
-	writeJSON(w, http.StatusOK, rep)
+	writeJSON(w, http.StatusOK, a.app.fullHealth(r.Context()))
+}
+
+// fullHealth is every check: listeners, database and the alert integrations'
+// last connection checks.
+func (app *App) fullHealth(ctx context.Context) HealthReport {
+	rep := app.checkHealth(ctx)
+	rep.Integrations = app.alerts.Health()
+	return rep
+}
+
+// How often the live stream sends the health report, and how old a report
+// its viewers may share: many open consoles still probe once per round.
+const (
+	streamHealthEvery = 10 * time.Second
+	healthFresh       = 5 * time.Second
+)
+
+type healthCache struct {
+	mu   sync.Mutex
+	last HealthReport
+	at   time.Time
+}
+
+// sharedHealth is a report at most healthFresh old. GET /api/health always
+// probes afresh (a Refresh means now); the stream shares.
+func (app *App) sharedHealth(ctx context.Context) HealthReport {
+	c := &app.health
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < healthFresh {
+		return c.last
+	}
+	c.last, c.at = app.fullHealth(ctx), time.Now()
+	return c.last
 }

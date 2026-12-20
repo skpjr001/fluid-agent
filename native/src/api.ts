@@ -23,6 +23,10 @@ export interface Status {
   active_tunnels: number;
   logs_dropped: number;
   tracing: boolean;
+  /** FLUID_ENV: development also serves the API docs at /api/docs/ (v0.6.11+). */
+  env?: "production" | "development";
+  /** Where traces go over OTLP/HTTP, and the last export failure (v0.6.11+). */
+  telemetry?: { tracing: boolean; endpoint?: string; service_name?: string; sample_ratio?: number; last_error?: string; last_error_at?: string };
   listeners: Record<string, string>;
   environment: { container: string; systemd: boolean };
   config: {
@@ -460,7 +464,7 @@ export const api = {
   testAccess: (a: Agent, ip: string) => call<AccessTest>(a, "POST", "/api/access/test", { ip }),
 };
 
-export type StreamTopic = "logs" | "events" | "deliveries";
+export type StreamTopic = "logs" | "events" | "deliveries" | "health";
 
 /**
  * Follows the agent's server-sent event stream until `signal` aborts. Each
@@ -472,12 +476,15 @@ export async function stream(
   topics: StreamTopic[],
   onEvent: (topic: StreamTopic, data: unknown) => void,
   signal: AbortSignal,
+  /** onOpen: the agent accepted the stream; onData: any bytes, pings included. */
+  hooks: { onOpen?: () => void; onData?: () => void } = {},
 ): Promise<void> {
   const res = await fetch(normalizeUrl(agent.url) + "/api/stream?topics=" + topics.join(","), {
     headers: { Authorization: `Bearer ${agent.token}`, Accept: "text/event-stream" },
     signal,
   });
   if (!res.ok || !res.body) throw new ApiError(`stream: HTTP ${res.status}`, res.status);
+  hooks.onOpen?.();
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "";
   let topic = "";
@@ -485,6 +492,7 @@ export async function stream(
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
+    hooks.onData?.();
     buf += value;
     let nl: number;
     while ((nl = buf.indexOf("\n")) >= 0) {

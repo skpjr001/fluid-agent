@@ -1,7 +1,7 @@
 // The agent's status: version, listeners, configuration errors, deployment
 // notes, and a reload of the dynamic config.
 import { signal, Text, View } from "nsh";
-import { type Agent, api, type Status } from "../api";
+import { type Agent, api, normalizeUrl, type Status } from "../api";
 import { attempt } from "../load";
 import { T } from "../constants";
 import { canEdit, check, healthOf } from "../store";
@@ -44,7 +44,7 @@ export function System(props: { agent: Agent }) {
         <ErrorBox text={healthOf(a.id).error ?? T.health.unreachable} />
       </If>
       <If when={s()}>
-        <HealthChecks agentId={a.id} />
+        <HealthChecks agent={a} />
         <Card title={T.status.configErrors}>
           <If when={errors().length > 0} else={<Text class="text-sm text-muted-foreground">{T.status.noErrors}</Text>}>
             {errors().map(([file, err]) => (
@@ -69,7 +69,20 @@ export function System(props: { agent: Agent }) {
               [T.status.loaded, fmtTime(s()?.config.loaded_at)],
               [T.status.databaseFile, s()?.database.path, "copy"],
               [T.status.database, T.status.databaseValue(s()?.database.path ?? "", fmtBytes(s()?.database.size_bytes), s()?.database.retention_days ?? 0)],
-              [T.status.tracing, s()?.tracing ? T.status.on : T.status.off],
+              ...(s()?.env ? [[T.status.environment, s()!.env] as [string, string]] : []),
+              // development only: the agent's OpenAPI document in Swagger UI
+              ...(s()?.env === "development" ? [[T.status.apiDocs, normalizeUrl(a.url) + "/api/docs/", "open"] as [string, string, "open"]] : []),
+              [
+                T.status.tracing,
+                s()?.telemetry?.endpoint
+                  ? T.status.tracingTo(s()!.telemetry!.endpoint!, s()!.telemetry!.service_name ?? "", s()!.telemetry!.sample_ratio ?? 1)
+                  : s()?.tracing
+                    ? T.status.on
+                    : T.status.off,
+              ],
+              ...(s()?.telemetry?.last_error
+                ? [[T.status.exportFailed, T.status.exportFailedValue(fmtTime(s()!.telemetry!.last_error_at), s()!.telemetry!.last_error!)] as [string, string]]
+                : []),
               [T.status.dropped, s()?.logs_dropped],
             ]}
           />

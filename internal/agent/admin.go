@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/skpjr001/fluid-agent/internal/config"
+	"github.com/skpjr001/fluid-agent/internal/telemetry"
 )
 
 // Mask replaces secrets in API responses. Sending it back unchanged keeps
@@ -38,7 +39,8 @@ func principalOf(r *http.Request) Principal {
 }
 
 type Admin struct {
-	app *App
+	app    *App
+	routes []apiRoute // every route Handler registered: the OpenAPI document's source
 }
 
 func (a *Admin) tokens() []AdminToken {
@@ -66,7 +68,9 @@ func (a *Admin) authenticate(r *http.Request) (Principal, bool) {
 
 func (a *Admin) Handler() http.Handler {
 	api := http.NewServeMux()
+	a.routes = nil
 	route := func(pattern string, editor bool, h http.HandlerFunc) {
+		a.routes = append(a.routes, apiRoute{Pattern: pattern, Editor: editor})
 		api.Handle(pattern, a.guard(editor, h))
 	}
 	route("GET /api/whoami", false, func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, principalOf(r)) })
@@ -76,6 +80,7 @@ func (a *Admin) Handler() http.Handler {
 	route("GET /api/config", false, a.getConfig)
 	route("GET /metrics", false, a.metrics)
 	api.HandleFunc("GET /api/schema/{name}", a.schema) // public: the schemas are published anyway
+	a.routes = append(a.routes, apiRoute{Pattern: "GET /api/schema/{name}", Public: true})
 
 	route("GET /api/access", false, a.getAccess)
 	route("PUT /api/access", true, a.putAccess)
@@ -110,6 +115,9 @@ func (a *Admin) Handler() http.Handler {
 	route("GET /api/logs/{id}", false, a.getLog)
 	route("GET /api/logs/summary", false, a.summaryLogs)
 	route("GET /api/stream", false, a.stream)
+	if a.app.cfg.Development() {
+		a.docsHandlers(api) // OpenAPI document and Swagger UI: development only
+	}
 
 	root := http.NewServeMux()
 	for _, p := range []string{"/healthz", "/livez", "/readyz"} {
@@ -170,6 +178,7 @@ func (a *Admin) status(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"version":    version,
+		"env":        a.app.cfg.Environment, // production | development (FLUID_ENV)
 		"started_at": a.app.started.UTC(),
 		"uptime_sec": int64(time.Since(a.app.started).Seconds()),
 		"listeners":  map[string]string{"proxy": a.app.cfg.ProxyAddr, "webhook": a.app.cfg.WebhookAddr, "admin": a.app.cfg.AdminAddr},
@@ -183,6 +192,7 @@ func (a *Admin) status(w http.ResponseWriter, r *http.Request) {
 		"logs_dropped":   a.app.sink.Dropped(),
 		"active_tunnels": a.app.proxy.tunnels.Load(),
 		"tracing":        a.app.tracing,
+		"telemetry":      a.app.telemetryState(),
 		"environment":    map[string]any{"container": a.app.env.Container, "systemd": a.app.env.Systemd},
 		"deployment":     a.currentNotes(),
 	})
@@ -614,7 +624,10 @@ func restoreSecrets[T any](res fileResource[T], in, old *T) {
 
 func registerCRUD[T any](a *Admin, mux *http.ServeMux, res fileResource[T]) {
 	base := "/api/" + res.path
-	h := func(pattern string, editor bool, fn http.HandlerFunc) { mux.Handle(pattern, a.guard(editor, fn)) }
+	h := func(pattern string, editor bool, fn http.HandlerFunc) {
+		a.routes = append(a.routes, apiRoute{Pattern: pattern, Editor: editor})
+		mux.Handle(pattern, a.guard(editor, fn))
+	}
 	h("GET "+base, false, func(w http.ResponseWriter, r *http.Request) {
 		items := res.all()
 		out := make([]*T, 0, len(items))
@@ -841,4 +854,20 @@ func ingestResource(app *App) fileResource[IngestRule] {
 			timeCol("updated_at", func(r *IngestRule) time.Time { return r.UpdatedAt }),
 		}},
 	}
+}
+
+// telemetryState is where traces go and the last export failure, for the
+// Status page (the URL without its query; headers are never shown).
+func (app *App) telemetryState() map[string]any {
+	st := telemetry.State()
+	out := map[string]any{"tracing": app.tracing}
+	if app.tracing {
+		out["endpoint"] = st.Endpoint
+		out["service_name"] = app.cfg.Telemetry.Resolve(os.Getenv).ServiceName
+		out["sample_ratio"] = app.cfg.Telemetry.SampleRatio
+		if st.LastError != "" {
+			out["last_error"], out["last_error_at"] = st.LastError, st.LastErrorAt
+		}
+	}
+	return out
 }

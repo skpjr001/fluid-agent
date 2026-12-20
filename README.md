@@ -147,6 +147,7 @@ For platforms configured through the environment (Coolify, Kubernetes, Compose),
 
 | Variable | Overrides | Example |
 |---|---|---|
+| `FLUID_ENV` | `environment`: `production` (default) or `development` (also `prod`, `dev`) | `development` |
 | `FLUID_PROXY_ADDR` / `FLUID_WEBHOOK_ADDR` / `FLUID_ADMIN_ADDR` | `proxy_addr` / `webhook_addr` / `admin_addr` | `:9000` |
 | `FLUID_PROXY_BASE_PATH` / `FLUID_WEBHOOK_BASE_PATH` / `FLUID_ADMIN_BASE_PATH` | the `*_base_path` keys | `/fluid-admin` |
 | `FLUID_TRUSTED_PROXIES` | `trusted_proxies` (comma or space separated) | `10.0.1.0/24` |
@@ -155,6 +156,11 @@ For platforms configured through the environment (Coolify, Kubernetes, Compose),
 | `FLUID_RETENTION_DAYS` | `database.retention_days` | `30` |
 | `FLUID_LOG_LEVEL` | `database.log_level` | `warn` |
 | `FLUID_CAPTURE_PAYLOADS` | `database.capture_payloads` | `false` |
+| `FLUID_OTLP_ENDPOINT` | `telemetry.otlp_endpoint` | `http://otel-collector:4318` |
+| `FLUID_OTLP_TRACES_ENDPOINT` | `telemetry.traces_endpoint` | `https://otlp.example.com/v1/traces` |
+| `FLUID_OTLP_HEADERS` | `telemetry.headers` (`key=value,key2=value2`, values may be URL-encoded) | `x-api-key=abc123` |
+| `FLUID_OTEL_SERVICE_NAME` | `telemetry.service_name` | `fluid-agent-mumbai` |
+| `FLUID_OTEL_SAMPLE_RATIO` | `telemetry.sample_ratio` (0 to 1) | `0.25` |
 | `PROXY_ADMIN_TOKEN` | adds an editor token (16+ characters) | |
 
 Behind Coolify's Traefik with paths, for example: `FLUID_PROXY_BASE_PATH=/fluid-proxy`, `FLUID_WEBHOOK_BASE_PATH=/fluid-webhook`, `FLUID_ADMIN_BASE_PATH=/fluid-admin`, `FLUID_TRUSTED_PROXIES=<the coolify network subnet>`.
@@ -353,7 +359,7 @@ curl -H "$A" "$API/events?f.route==razorpay-dev&f.status==failed&sort=ts:desc"
 curl -H "$A" "$API/proxy/clients?f.status==active"                # tokens masked
 curl -H "$A" "$API/access/routes?f.auth==none"                     # who may call each webhook and ingest rule
 curl -H "$A" -X POST $API/proxy/clients -d '{"name":"ci"}'          # returns the generated token once
-curl -H "$A" -N "$API/stream?topics=logs,events,deliveries"        # SSE
+curl -H "$A" -N "$API/stream?topics=logs,events,deliveries,health" # SSE; health: the /api/health report at once, then every 10s
 curl -H "$A" http://127.0.0.1:9000/metrics                         # Prometheus
 ```
 
@@ -366,7 +372,14 @@ webhook  ok   http://127.0.0.1:8081/livez
 admin    ok   http://127.0.0.1:9000/livez
 ```
 
-`GET /api/health` (viewer or editor token) runs the same checks from inside the agent and reports each one, so a console or app that reaches only the admin URL still sees the proxy and webhook listeners. The console's Status page and the Fluid Agent app (desktop, Linux, phones) show it, and the app counts a failing check as a problem.
+`GET /api/health` (viewer or editor token) runs the same checks from inside the agent and reports each one, so a console or app that reaches only the admin URL still sees the proxy and webhook listeners. The console's Status page and the Fluid Agent app (desktop, Linux, phones) show it, and the app counts a failing check as a problem. Each check shows the time it ran, and a count-up of how long ago that was. With Live on, both follow the checks over the event stream (`topics=health`): the agent sends the report as soon as the stream opens and every 10s after, and viewers within 5s of each other share one round of checks.
+
+The **Live** indicator in the console and the app tells you what the stream is doing:
+
+* **Connecting…** until the agent accepts the stream.
+* **Live**, with a breathing green dot, while messages or the agent's 15s pings arrive.
+* **Reconnecting…** with the reason and the next try in its tooltip. Retries back off up to 30s. A stream silent for 40s is treated as dead and reopened.
+* **Paused** when you switch it off.
 
 ```json
 { "healthy": true, "draining": false, "checked_at": "2026-12-15T10:00:00Z",
@@ -469,7 +482,35 @@ curl -H "$A" "$API/alerts/history?limit=50"
 
 ## Tracing
 
-Set `telemetry.otlp_endpoint` (or `OTEL_EXPORTER_OTLP_ENDPOINT`) to export OpenTelemetry traces over OTLP/HTTP. Incoming `traceparent` headers are continued; background deliveries join the trace of the call that produced them, and log rows record the trace id.
+The agent exports OpenTelemetry traces over **OTLP/HTTP** to a collector or a vendor's OTLP intake. Incoming `traceparent` headers are continued, background deliveries join the trace of the call that produced them, and log rows record the trace id. With no endpoint set, tracing is off.
+
+```json
+"telemetry": {
+  "otlp_endpoint": "http://otel-collector:4318",
+  "service_name": "fluid-agent-mumbai",
+  "sample_ratio": 0.25,
+  "headers": { "x-api-key": "…" },
+  "compression": "gzip",
+  "timeout": "10s"
+}
+```
+
+* **Endpoint.** `otlp_endpoint` is the base URL: spans go to `<base>/v1/traces`. A URL that already ends in `/v1/traces` is used as it is. For an intake whose traces path differs, set the full URL in `traces_endpoint` instead.
+* **Headers.** Sent with every export; this is where a vendor's API key goes. They are masked in every API answer.
+* **Compression and timeout.** Exports are gzipped by default (`"compression": "none"` turns that off) and get 10s each (`timeout`, 1s to 1m).
+* **Environment.** Every key has a `FLUID_*` variable (see [Environment variables](#environment-variables)). The standard `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_SERVICE_NAME` are used when these are empty.
+* **When exports fail.** Each failure is logged as `telemetry export failed`, at most once a minute. The Status page (console and app) shows where traces go and the last failure.
+
+## API docs (development)
+
+Run the agent with `FLUID_ENV=development` (or `"environment": "development"` in `config.json`) and its console serves the admin API's documentation:
+
+* `/api/docs/`: Swagger UI. Click **Authorize** and paste a viewer or editor token to try calls against this agent. Editor-only calls really change it.
+* `/api/openapi.json`: the OpenAPI 3.1 document.
+
+The console shows a **Development · API docs** link in its top bar, and the Status pages in the console and the app link to the docs. In production, the default, neither path exists (404).
+
+The document is built from the routes the agent registers. Request and response bodies come from the same JSON Schemas editors validate with, or from the Go types the handlers use, so the docs can't drift from the code; a test fails if a route has no docs. Swagger UI (`swagger-ui-dist` 5.36.0, Apache-2.0, see `ui/swagger/VERSION`) is embedded in the binary and loads nothing from the internet. It runs under a strict content security policy, so the document is never sent to an online validator.
 
 ## Hardening checklist
 

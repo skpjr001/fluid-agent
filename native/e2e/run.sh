@@ -72,7 +72,7 @@ echo "e2e: starting the agent"
 # address, which the default console allowlist admits.
 podman run -d --name "$NAME" --network "$NET" \
   -p "127.0.0.1:$ADMIN_PORT:9000" -p "127.0.0.1:$WEBHOOK_PORT:8081" \
-  -e FLUID_ADMIN_ADDR=:9000 -e PROXY_ADMIN_TOKEN="$EDITOR" -e FLUID_LOG_LEVEL=info \
+  -e FLUID_ADMIN_ADDR=:9000 -e PROXY_ADMIN_TOKEN="$EDITOR" -e FLUID_LOG_LEVEL=info -e FLUID_ENV=development \
   "$IMAGE" >/dev/null
 
 URL=http://127.0.0.1:$ADMIN_PORT
@@ -82,6 +82,11 @@ until curl -fs -H "Authorization: Bearer $EDITOR" "$URL/api/whoami" >/dev/null 2
   [ $i -lt 60 ] || { echo "e2e: the agent did not answer at $URL" >&2; exit 1; }
   sleep 1
 done
+
+# development: the API docs are served (and only then)
+curl -fs "$URL/api/docs/" | grep -q swagger-ui-bundle.js || { echo "e2e: no API docs at $URL/api/docs/" >&2; exit 1; }
+curl -fs "$URL/api/openapi.json" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["openapi"] == "3.1.0" and len(d["paths"]) > 30, d.get("openapi")' || { echo "e2e: bad /api/openapi.json" >&2; exit 1; }
+echo "e2e: API docs served (FLUID_ENV=development)"
 
 VIEWER=$(podman exec "$NAME" cat /app/dynamic/admin.json | python3 -c 'import json,sys; print(next(t["token"] for t in json.load(sys.stdin)["tokens"] if t["role"] == "viewer"))')
 AGENT_VERSION=$(curl -fs -H "Authorization: Bearer $EDITOR" "$URL/api/status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')

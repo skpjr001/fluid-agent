@@ -1,0 +1,5 @@
+swagger-ui-dist 5.36.0 (npm), Apache-2.0: LICENSE, NOTICE, swagger-ui-bundle.js.LICENSE.txt
+tarball https://registry.npmjs.org/swagger-ui-dist/-/swagger-ui-dist-5.36.0.tgz
+integrity sha512-Lt6/Kb0gXmLdiabLhvso4VdJP9V7qJWB0zh0gzeXUV3+CMOTzMmvpJRSXN7EAjfwixwmoi9ezDbLHiexC7lA9A==
+Only swagger-ui-bundle.js and swagger-ui.css are used; index.html and docs.js are fluid-agent's own.
+To update: replace those two files from a newer swagger-ui-dist and change this note.

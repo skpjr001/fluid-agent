@@ -42,6 +42,7 @@ var (
 
 // App holds the shared pieces every listener uses.
 type App struct {
+	health  healthCache // the stream's shared health report
 	cfg     *config.StaticConfig
 	store   *Store
 	db      *database.DB
@@ -257,7 +258,7 @@ func (app *App) Serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("telemetry: %w", err)
 	}
-	app.tracing = cfg.Telemetry.OTLPEndpoint != "" || os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != ""
+	app.tracing = cfg.Telemetry.Resolve(os.Getenv).Enabled()
 	app.env = detectEnv()
 	app.notes = deploymentNotes(cfg, app.store.snap.Load(), app.env, len(os.Getenv("PROXY_ADMIN_TOKEN")) >= 16, time.Now())
 	logDeploymentNotes(app.notes)
